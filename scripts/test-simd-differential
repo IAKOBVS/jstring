@@ -1,0 +1,42 @@
+#!/bin/sh
+# Compare deterministic public API behavior in SIMD and no-SIMD builds.
+
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+
+CC=${CC:-cc}
+SRC=tests/integration/simd_nosimd_differential.c
+OUTDIR=build/simd-differential
+CFLAGS="-std=c99 -O2 -Wall -Wextra -D_XOPEN_SOURCE=700"
+
+mkdir -p "$OUTDIR"
+
+echo '== building SIMD library =='
+./scripts/compile >/dev/null
+
+echo '== building no-SIMD library =='
+./scripts/compile-nosimd >/dev/null
+
+echo '== compiling differential driver =='
+$CC $CFLAGS -DJSTR_DECL_ONLY -include build/include/jstr/jstr.h \
+	-iquote build/include/jstr "$SRC" \
+	-Lbuild/lib -Wl,-rpath,"$ROOT/build/lib" -ljstr \
+	-o "$OUTDIR/driver-simd"
+$CC $CFLAGS -DJSTR_DECL_ONLY -include build-nosimd/include/jstr/jstr.h \
+	-iquote build-nosimd/include/jstr "$SRC" \
+	-Lbuild-nosimd/lib -Wl,-rpath,"$ROOT/build-nosimd/lib" -ljstr \
+	-o "$OUTDIR/driver-nosimd"
+
+echo '== running differential driver =='
+LD_LIBRARY_PATH="$ROOT/build/lib" "$OUTDIR/driver-simd" > "$OUTDIR/simd.txt"
+LD_LIBRARY_PATH="$ROOT/build-nosimd/lib" "$OUTDIR/driver-nosimd" > "$OUTDIR/nosimd.txt"
+
+if ! cmp -s "$OUTDIR/simd.txt" "$OUTDIR/nosimd.txt"; then
+	echo 'simd-nosimd differential mismatch' >&2
+	diff -u "$OUTDIR/simd.txt" "$OUTDIR/nosimd.txt" >&2 || true
+	exit 1
+fi
+
+echo "simd-nosimd differential: OK ($(wc -l < "$OUTDIR/simd.txt") cases)"

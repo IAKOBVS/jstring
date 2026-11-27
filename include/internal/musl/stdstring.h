@@ -41,6 +41,20 @@ JSTR_ATTR_ACCESS((__read_only__, 1, 3))
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_memrchr_musl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_memrchr_musl
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 static void *
 jstr_internal_memrchr_musl(const void *s, int c, size_t n)
@@ -80,6 +94,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_strcasechrnul_musl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_strcasechrnul_musl
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
 JSTR_FUNC_PURE
@@ -115,6 +143,20 @@ JSTR_NOEXCEPT
  * @return Pointer to the first case-insensitive occurrence of @p c in the first @p n bytes, or NULL if not found.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_memcasechr_musl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_memcasechr_musl
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -157,6 +199,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_strnchr_musl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_strnchr_musl
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
 JSTR_FUNC_PURE
@@ -194,6 +250,20 @@ JSTR_NOEXCEPT
  * @return Pointer to the first case-insensitive occurrence of @p c in the first @p n bytes, or NULL if not found.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_strncasechr_musl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_strncasechr_musl
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -239,6 +309,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_memspn_musl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_memspn_musl
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 static size_t
 jstr_internal_memspn_musl(const void *s, const char *c, size_t n)
@@ -270,6 +354,20 @@ JSTR_NOEXCEPT
  * @return Number of leading bytes of @p s (up to @p n) that are not in @p c.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_memcspn_musl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_memcspn_musl
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 static size_t
@@ -303,6 +401,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_memrspn_musl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_memrspn_musl
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 static size_t
 jstr_internal_memrspn_musl(const void *s, const char *c, size_t n)
@@ -334,6 +446,20 @@ JSTR_NOEXCEPT
  * @return Remaining prefix length after trailing bytes not in @p c.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_memrcspn_musl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_memrcspn_musl
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 static size_t

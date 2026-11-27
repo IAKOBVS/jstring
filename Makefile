@@ -256,10 +256,10 @@ $(call reg-obj,$(1)): $(TEST_REG_SRC) $(TEST_REG_HDR) | $(TEST_OBJDIR)
 endef
 
 define SUITE_rules
-$(call suite-bin,$(1),$(3)): $(call suite-objs,$(1),$(3)) $(call suite-fuzz,$(1),$(3)) | $(LIB) $(TEST_BINDIR)
-	@echo "  LD  [$(3)] suite $(1)"
-	@$$(CC) $(TEST_BASE) $(TV_FLAGS_$(3)) $(call suite-objs,$(1),$(3)) $(call suite-fuzz,$(1),$(3)) -L$(LIBDIR) -Wl,-rpath,$(LIBDIR) -ljstr -o $$@
-SUITEBINS += $(call suite-bin,$(1),$(3))
+$(call suite-bin,$(1),$(2)): $(call suite-objs,$(1),$(2)) $(call suite-fuzz,$(1),$(2)) | $(LIB) $(TEST_BINDIR)
+	@echo "  LD  [$(2)] suite $(1)"
+	@$$(CC) $(TEST_BASE) $(TV_FLAGS_$(2)) $(call suite-objs,$(1),$(2)) $(call suite-fuzz,$(1),$(2)) -L$(LIBDIR) -Wl,-rpath,$(LIBDIR) -ljstr -o $$@
+SUITEBINS += $(call suite-bin,$(1),$(2))
 endef
 
 # All fuzz-regex.c objects (shared impl, per variant).

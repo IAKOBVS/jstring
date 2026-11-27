@@ -60,6 +60,20 @@ typedef struct jstr_internal_inplace_it_ty {
  *   No memory functions are called, so there is no memory-function-based
  *   async-signal-safety concern; it is not formally async-signal-safe.
  */
+/**
+ * @brief jstr_internal_inplace_init: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_inplace_init
+ * @note See header contract and implementation for details.
+ */
 static JSTR_ATTR_INLINE void
 jstr_internal_inplace_init(jstr_internal_inplace_it_ty *it, char *base, size_t *sz, size_t *cap, size_t start_idx, size_t n, jstr_internal_inplace_zero_ty zero)
 {
@@ -107,6 +121,20 @@ jstr_internal_inplace_init(jstr_internal_inplace_it_ty *it, char *base, size_t *
  *   No memory functions are called, so there is no memory-function-based
  *   async-signal-safety concern; it is not formally async-signal-safe.
  */
+/**
+ * @brief jstr_internal_inplace_rebase: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_inplace_rebase
+ * @note See header contract and implementation for details.
+ */
 static JSTR_ATTR_INLINE void
 jstr_internal_inplace_rebase(jstr_internal_inplace_it_ty *it, uintptr_t old_base)
 {
@@ -144,6 +172,20 @@ jstr_internal_inplace_rebase(jstr_internal_inplace_it_ty *it, uintptr_t old_base
  *   and must not be shared concurrently. No allocation or I/O is performed.
  *   No memory functions are called, so there is no memory-function-based
  *   async-signal-safety concern; it is not formally async-signal-safe.
+ */
+/**
+ * @brief jstr_internal_inplace_stage: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_inplace_stage
+ * @note See header contract and implementation for details.
  */
 static JSTR_ATTR_INLINE void
 jstr_internal_inplace_stage(jstr_internal_inplace_it_ty *it, const char *match, size_t find_len)
@@ -185,6 +227,20 @@ jstr_internal_inplace_stage(jstr_internal_inplace_it_ty *it, const char *match, 
  *   and must not be shared concurrently. No allocation or I/O is performed.
  *   Calls memmove and jstr_mempcpy, which are not async-signal-safe in the
  *   strict POSIX sense, so this helper is not either.
+ */
+/**
+ * @brief jstr_internal_inplace_commit: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_inplace_commit
+ * @note See header contract and implementation for details.
  */
 static JSTR_ATTR_INLINE void
 jstr_internal_inplace_commit(jstr_internal_inplace_it_ty *it, const char *rplc, size_t rplc_len)
@@ -236,6 +292,20 @@ jstr_internal_inplace_commit(jstr_internal_inplace_it_ty *it, const char *rplc, 
  *   Calls memmove, which is not async-signal-safe in the strict POSIX sense,
  *   so this helper is not either.
  */
+/**
+ * @brief jstr_internal_inplace_commit_manual: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_inplace_commit_manual
+ * @note See header contract and implementation for details.
+ */
 static JSTR_ATTR_INLINE void
 jstr_internal_inplace_commit_manual(jstr_internal_inplace_it_ty *it, size_t emit_len)
 {
@@ -285,6 +355,20 @@ jstr_internal_inplace_commit_manual(jstr_internal_inplace_it_ty *it, size_t emit
  *   Calls memmove and jstr_mempmove, which are not async-signal-safe in the
  *   strict POSIX sense, so this helper is not either.
  */
+/**
+ * @brief jstr_internal_inplace_commit_ov: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_inplace_commit_ov
+ * @note See header contract and implementation for details.
+ */
 static JSTR_ATTR_INLINE void
 jstr_internal_inplace_commit_ov(jstr_internal_inplace_it_ty *it, const char *rplc, size_t rplc_len)
 {
@@ -320,6 +404,20 @@ jstr_internal_inplace_commit_ov(jstr_internal_inplace_it_ty *it, const char *rpl
  *   and must not be shared concurrently. No allocation or I/O is performed.
  *   Calls jstr_stpmove_len, a memory/string move routine that is not
  *   async-signal-safe in the strict POSIX sense, so this helper is not either.
+ */
+/**
+ * @brief jstr_internal_inplace_finalize: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_inplace_finalize
+ * @note See header contract and implementation for details.
  */
 static JSTR_ATTR_INLINE size_t
 jstr_internal_inplace_finalize(jstr_internal_inplace_it_ty *it)

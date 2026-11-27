@@ -29,6 +29,20 @@ JSTR_INTERNAL_BEGIN_DECLS
  * @return The character '0'-'9' for values 0-9, or 'a'-'z' for values 10-35.
  * @note This is an internal helper; @p d is assumed to be < 36.
  */
+/**
+ * @brief jstr_internal_itoa_digit: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_itoa_digit
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC
 static char
 jstr_internal_itoa_digit(unsigned long long d) JSTR_NOEXCEPT

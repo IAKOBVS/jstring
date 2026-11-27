@@ -243,6 +243,20 @@ typedef struct jstr_re_ty {
  *
  * @note Internal helper; not part of the public jstr API.
  */
+/**
+ * @brief jstr_internal_re_inplace_scan_guard: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_re_inplace_scan_guard
+ * @note See header contract and implementation for details.
+ */
 static JSTR_ATTR_INLINE int
 jstr_internal_re_inplace_scan_guard(const jstr_internal_inplace_it_ty *it, int *matched_at_end)
 {
@@ -276,6 +290,20 @@ jstr_internal_re_inplace_scan_guard(const jstr_internal_inplace_it_ty *it, int *
  *   introduces no async-signal-safety restriction of its own.
  *
  * @note Internal helper; not part of the public jstr API.
+ */
+/**
+ * @brief jstr_internal_re_inplace_eflags: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_re_inplace_eflags
+ * @note See header contract and implementation for details.
  */
 static JSTR_ATTR_INLINE int
 jstr_internal_re_inplace_eflags(const jstr_internal_inplace_it_ty *it, const char *s, const jstr_re_ty *preg, int eflags)
@@ -349,6 +377,20 @@ jstr_re_free(jstr_re_ty *preg) JSTR_NOEXCEPT
  *   may still mix. Not async-signal-safe (fprintf/vfprintf/regerror).
  *
  * @note Internal helper; `preg` and `fmt` must be non-NULL.
+ */
+/**
+ * @brief jstr_re_verr: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_re_verr
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_VOID
 JSTR_ATTR_COLD
@@ -999,7 +1041,8 @@ jstr_re_rmn_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size
 		return jstr_re_rm_from_exec(preg, s, sz, cap, start_idx, eflags);
 	for (;;) {
 		int matched_at_end;
-		if (jstr_internal_re_inplace_scan_guard(&it, &matched_at_end)) break;
+		if (jstr_internal_re_inplace_scan_guard(&it, &matched_at_end))
+			break;
 		const int eflags_curr = jstr_internal_re_inplace_eflags(&it, *s, preg, eflags);
 		const int ret = jstr_re_search_len(preg, it.src_e, JSTR_DIFF(it.end, it.src_e), &rm, eflags_curr);
 		if (jstr_likely(ret == JSTR_RE_RET_NOERROR)) {
@@ -1682,7 +1725,8 @@ check:
 	it.end = *s + *sz;
 	for (;;) {
 		int matched_at_end;
-		if (jstr_internal_re_inplace_scan_guard(&it, &matched_at_end)) break;
+		if (jstr_internal_re_inplace_scan_guard(&it, &matched_at_end))
+			break;
 		const int eflags_curr = jstr_internal_re_inplace_eflags(&it, *s, preg, eflags);
 		int ret = jstr_re_exec_len(preg, it.src_e, JSTR_DIFF(it.end, it.src_e), nmatch, rm, eflags_curr);
 		if (jstr_likely(ret == JSTR_RE_RET_NOERROR)) {

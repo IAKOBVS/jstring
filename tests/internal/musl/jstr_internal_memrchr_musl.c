@@ -1,20 +1,35 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2023-2026 James Tirta Halim <tirtajames45 at gmail dot com> */
+
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "../../test.h"
 #include "internal/musl/stdstring.h"
+#include "rigor_musl.h"
 
 int
 main(void)
 {
+	unsigned char buf[160];
+	static const int chars[] = { 0, 'a', 'b', 'A', 'z', 0x80, 0xFF };
 
-	char buf[128];
-	strcpy(buf, "abcab");
-	assert(jstr_internal_memrchr_musl(buf, 'b', 5) == buf + 4);
-	assert(jstr_internal_memrchr_musl(buf, 'z', 5) == NULL);
-	assert(jstr_internal_memrchr_musl(buf, 'a', 0) == NULL);
-	assert(jstr_internal_memrchr_musl(buf, 'a', 3) == buf);
-
+	for (size_t off = 0; off < 8; ++off) {
+		unsigned char *s = buf + off;
+		for (size_t li = 0; li < MUSL_NLENS; ++li) {
+			const size_t n = musl_lens[li];
+			for (unsigned pat = 0; pat < 4; ++pat) {
+				musl_fill(s, n, pat);
+				for (size_t ci = 0; ci < sizeof(chars) / sizeof(chars[0]); ++ci) {
+					const int c = chars[ci];
+					void *const want = musl_ref_memrchr(s, c, n);
+					void *const got = jstr_internal_memrchr_musl(s, c, n);
+					assert(got == want);
+					assert(want == NULL || *(unsigned char *)want == (unsigned char)c);
+				}
+			}
+		}
+	}
 	return EXIT_SUCCESS;
 }

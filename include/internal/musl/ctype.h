@@ -32,6 +32,20 @@ JSTR_INTERNAL_BEGIN_DECLS
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_isalpha: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isalpha
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
 static int
@@ -50,6 +64,20 @@ JSTR_NOEXCEPT
  * @return Non-zero if @p c is a decimal digit, 0 otherwise.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_isdigit: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isdigit
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
@@ -70,6 +98,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_isalnum: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isalnum
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
 static int
@@ -88,6 +130,20 @@ JSTR_NOEXCEPT
  * @return Non-zero if @p c is an ASCII character, 0 otherwise.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_isascii: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isascii
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
@@ -108,6 +164,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_isblank: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isblank
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
 static int
@@ -126,6 +196,20 @@ JSTR_NOEXCEPT
  * @return Non-zero if @p c is a control character, 0 otherwise.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_iscntrl: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_iscntrl
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
@@ -146,6 +230,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_isgraph: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isgraph
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
 static int
@@ -164,6 +262,20 @@ JSTR_NOEXCEPT
  * @return Non-zero if @p c is a lowercase letter, 0 otherwise.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_islower: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_islower
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
@@ -184,6 +296,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_isupper: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isupper
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
 static int
@@ -202,6 +328,20 @@ JSTR_NOEXCEPT
  * @return Non-zero if @p c is a printable character, 0 otherwise.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_isprint: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isprint
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
@@ -222,6 +362,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_ispunct: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_ispunct
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
 static int
@@ -240,6 +394,20 @@ JSTR_NOEXCEPT
  * @return Non-zero if @p c is a whitespace character, 0 otherwise.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_isspace: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isspace
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
@@ -260,6 +428,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_isxdigit: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_isxdigit
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
 static int
@@ -279,6 +461,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_tolower: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_tolower
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST
 static int
@@ -297,6 +493,20 @@ JSTR_NOEXCEPT
  * @return Uppercase form of @p c.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_toupper: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_toupper
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_INLINE
 JSTR_ATTR_CONST

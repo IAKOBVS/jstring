@@ -54,6 +54,20 @@ typedef struct jstr_twoway_ty {
 } jstr_twoway_ty;
 
 /** @brief Set two-way needle length. */
+/**
+ * @brief jstr_twoway_set_len: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_twoway_set_len
+ * @note See header contract and implementation for details.
+ */
 static JSTR_ATTR_INLINE void
 jstr_twoway_set_len(jstr_twoway_ty *t, size_t len)
 {
@@ -61,6 +75,20 @@ jstr_twoway_set_len(jstr_twoway_ty *t, size_t len)
 }
 
 /** @brief Get two-way needle length. */
+/**
+ * @brief jstr_twoway_get_len: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_twoway_get_len
+ * @note See header contract and implementation for details.
+ */
 static JSTR_ATTR_INLINE
 size_t
 jstr_twoway_get_len(const jstr_twoway_ty *t)

@@ -1347,6 +1347,7 @@ typedef enum jstr_internal_io_ftw_state_ty {
  * @par Threading and Reentrancy:
  *   Single-threaded use only; this helper touches no shared state and is
  *   reentrant when callers serialize their own traversal data.
+ * @note See header contract and implementation for details.
  */
 static jstr_internal_io_ftw_state_ty
 jstr_internal_io_ftw_map_callback(int ret, int actionretval, int at_root, jstr_internal_io_ftw_state_ty on_continue)
@@ -1382,6 +1383,7 @@ jstr_internal_io_ftw_map_callback(int ret, int actionretval, int at_root, jstr_i
  *   None; the function is a pure fold of its scalar input.
  * @par Threading and Reentrancy:
  *   Single-threaded use only; no shared state is read or written.
+ * @note See header contract and implementation for details.
  */
 static jstr_internal_io_ftw_state_ty
 jstr_internal_io_ftw_map_child(jstr_internal_io_ftw_state_ty child)
@@ -1417,6 +1419,7 @@ jstr_internal_io_ftw_map_child(jstr_internal_io_ftw_state_ty child)
  *   directory streams are opened/closed and the user callback is invoked.
  * @par Threading and Reentrancy:
  *   Single-threaded use only; concurrent walks require independent walk data.
+ * @note See header contract and implementation for details.
  */
 #	ifdef JSTR_IMPLEMENTATION
 static int
@@ -1632,6 +1635,7 @@ next_entry:;
  *   opened/closed and the user callback is invoked.
  * @par Threading and Reentrancy:
  *   Single-threaded use only; callers must serialize access to a.
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_MAY_NULL
 JSTR_NONNULL((1))
