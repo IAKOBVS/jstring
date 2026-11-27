@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
+from __future__ import annotations
+
 import re
 import sys
 from pathlib import Path
+from typing import Final
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT: Final = Path(__file__).resolve().parent.parent
 files = sorted((ROOT / "include").rglob("*.h"))
-anchors = {}
-errors = []
+anchors: dict[str, Path] = {}
+errors: list[str] = []
 
-REQUIRED = (
+REQUIRED: Final[tuple[str, ...]] = (
     "@brief",
     "@details",
     "@pre",
@@ -21,7 +24,7 @@ for path in files:
     text = path.read_text()
     for m in re.finditer(r"/\*\*([\s\S]*?)\*/", text):
         block = m.group(0)
-        anchor = None
+        anchor: str | None = None
         for am in re.finditer(r"@anchor\s+(spec_\w+)", block):
             anchor = am.group(1)
             if anchor in anchors:
