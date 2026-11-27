@@ -1,0 +1,18 @@
+PROJECT_NAME           = "jstring"
+OUTPUT_DIRECTORY       = docs/doxygen
+INPUT                  = include
+FILE_PATTERNS          = *.h
+RECURSIVE              = NO
+EXTRACT_ALL            = YES
+JAVADOC_AUTOBRIEF      = NO
+MARKDOWN_SUPPORT       = YES
+MACRO_EXPANSION        = YES
+PREDEFINED             = "NMATCH_PARAM=, size_t nmatch" \
+                         JSTR_IMPLEMENTATION
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_AS_ERROR          = YES
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+GENERATE_XML           = NO

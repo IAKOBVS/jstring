@@ -121,6 +121,20 @@ typedef uint16_t jstr_vmask_ty;
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_simd_stpcpy: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_stpcpy
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
 JSTR_FUNC
@@ -175,6 +189,20 @@ JSTR_NOEXCEPT
  * @return Pointer to the first case-insensitive occurrence of @p c, or NULL if not found or the NUL terminator is reached.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_simd_strncasechr: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_strncasechr
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -235,6 +263,20 @@ ret_early:
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_simd_strnchr: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_strnchr
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -289,6 +331,20 @@ ret_early:
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_simd_strchrnul: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_strchrnul
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -329,6 +385,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_simd_strchr: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_strchr
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -351,6 +421,20 @@ JSTR_NOEXCEPT
  * @return Pointer to the first case-insensitive occurrence of @p c, or to the terminating NUL if not found.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_simd_strcasechrnul: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_strcasechrnul
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -395,6 +479,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_simd_strcasechr: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_strcasechr
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -418,6 +516,20 @@ JSTR_NOEXCEPT
  * @return Pointer to the first case-insensitive occurrence of @p c in the first @p n bytes, or NULL if not found.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_simd_memcasechr: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_memcasechr
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -479,6 +591,20 @@ JSTR_ATTR_ACCESS((__read_only__, 1, 3))
  * @return Pointer to the last occurrence of @p c in the first @p n bytes, or NULL if not found.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_simd_memrchr: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_memrchr
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -574,6 +700,20 @@ JSTR_ATTR_ACCESS((__read_only__, 1, 3))
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_simd_countchr_len: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_countchr_len
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -613,6 +753,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_simd_tolower_vec: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_tolower_vec
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_CONST
 JSTR_ATTR_INLINE
 static VEC
@@ -635,6 +789,20 @@ JSTR_NOEXCEPT
  * @param n Byte/element count; may be 0.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_simd_tolowerstr_len: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_tolowerstr_len
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_VOID
 static void
@@ -664,6 +832,20 @@ JSTR_NOEXCEPT
  * @return Pointer to the terminating NUL of @p s.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_simd_tolowerstr_p: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_tolowerstr_p
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_VOID
 static char *
@@ -695,6 +877,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief jstr_internal_simd_toupper_vec: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_toupper_vec
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_CONST
 JSTR_ATTR_INLINE
 static VEC
@@ -721,6 +917,20 @@ JSTR_NOEXCEPT
  * @param n Byte/element count; may be 0.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_simd_toupperstr_len: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_toupperstr_len
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_VOID
 static void
@@ -750,6 +960,20 @@ JSTR_NOEXCEPT
  * @return Pointer to the terminating NUL of @p s.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_simd_toupperstr_p: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_toupperstr_p
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_VOID
 static char *
@@ -803,6 +1027,20 @@ JSTR_ATTR_ACCESS((__read_only__, 3, 4))
  * @return Pointer to the first occurrence of @p ne in @p hs, or NULL if not found.
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
+ */
+/**
+ * @brief jstr_internal_simd_memmem: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_internal_simd_memmem
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 static void *

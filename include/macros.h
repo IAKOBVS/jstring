@@ -526,6 +526,20 @@ JSTR_INTERNAL_END_DECLS
 
 #	ifdef __cplusplus
 template <typename T, typename Other>
+/**
+ * @brief JSTR_INTERNAL_CAST: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_JSTR_INTERNAL_CAST
+ * @note See header contract and implementation for details.
+ */
 static T
 JSTR_INTERNAL_CAST(T, Other other)
 {
@@ -921,6 +935,20 @@ jstr_internal_err(const char *JSTR_RESTRICT filename, const unsigned int line, c
 	return ret > 0 ? 0 : -1;
 }
 
+/**
+ * @brief JSTR_NONNULL: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_JSTR_NONNULL
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_VOID_MAY_NULL
 JSTR_NONNULL((1))
 JSTR_NONNULL((3))

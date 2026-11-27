@@ -144,6 +144,20 @@ JSTR_NOEXCEPT
  *
  * @note Requires comp to have been called on @p t first. Internal helper; may change without notice.
  */
+/**
+ * @brief JSTR_CONCAT: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_JSTR_CONCAT_twoway
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 JSTR_ATTR_INLINE
 static char *
@@ -231,6 +245,20 @@ JSTR_NOEXCEPT
  * @return Pointer to the first match within @p haystack, or NULL if not found.
  *
  * @note Handles empty needle (returns @p haystack) and needle longer than haystack (returns NULL). Internal helper; may change without notice.
+ */
+/**
+ * @brief JSTR_INTERNAL_MUSL_FUNC_NAME: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_JSTR_INTERNAL_MUSL_FUNC_NAME
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 static char *

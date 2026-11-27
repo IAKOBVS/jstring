@@ -58,6 +58,18 @@ jstr_strchrnul(const char *s, int c) JSTR_NOEXCEPT
 #	else
 	char *p = strchr(s, c);
 	return p ? p : (char *)s + strlen(s);
+/**
+ * @brief JSTR_ATTR_ACCESS: <purpose>.
+ * @details <description>.
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   None.
+ * @par Threading and Reentrancy:
+ *   N/A for macro.
+ * @anchor spec_JSTR_ATTR_ACCESS_string
+ * @note See header contract and implementation for details.
+ */
 #	endif
 }
 #else
@@ -266,6 +278,20 @@ jstr_memrchrnul(const void *s, int c, size_t sz) JSTR_NOEXCEPT
  *       the corresponding `_mem` variant.
  * @return void * Pointer to the first occurrence of @p c, or @p s + @p sz if not found (never NULL).
  *
+ */
+/**
+ * @brief jstr_memchrnul: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_memchrnul
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_ACCESS((__read_only__, 1, 3))
 JSTR_FUNC_PURE
@@ -500,6 +526,20 @@ jstr_strstrnul(const char *hs, const char *ne) JSTR_NOEXCEPT
  *       where a length is provided; binary data with embedded NULs requires
  *       the corresponding `_mem` variant.
  */
+/**
+ * @brief jstr_cmpeq: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_cmpeq
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 static JSTR_ATTR_INLINE
 int
@@ -641,6 +681,20 @@ jstr_ends_len(const char *hs, size_t hs_len, const char *ne, size_t ne_len) JSTR
  *       where a length is provided; binary data with embedded NULs requires
  *       the corresponding `_mem` variant.
  */
+/**
+ * @brief jstr_ends: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_ends
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 static JSTR_ATTR_INLINE
 int
@@ -761,6 +815,7 @@ jstr_startscasenul(const char *hs, const char *ne) JSTR_NOEXCEPT
  *       where a length is provided; binary data with embedded NULs requires
  *       the corresponding `_mem` variant.
  */
+
 JSTR_ATTR_ACCESS((__read_only__, 1, 2))
 JSTR_ATTR_ACCESS((__read_only__, 3, 4))
 JSTR_FUNC_PURE
@@ -787,6 +842,20 @@ jstr_starts_len(const char *hs, size_t hs_len, const char *ne, size_t ne_len) JS
  * @note Pointers must be non-NULL unless otherwise stated; size 0 is accepted
  *       where a length is provided; binary data with embedded NULs requires
  *       the corresponding `_mem` variant.
+ */
+/**
+ * @brief jstr_starts: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_starts
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 static JSTR_ATTR_INLINE

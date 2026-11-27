@@ -20,6 +20,12 @@ __asan_default_options(void)
 	return "allocator_may_return_null=1";
 }
 
+const char *
+__tsan_default_options(void)
+{
+	return "allocator_may_return_null=1";
+}
+
 int
 main(void)
 {

@@ -49,6 +49,9 @@ else
 	./scripts/test-tsan-ubsan --no-clean "$@" || failed=1
 fi
 
+echo '== SIMD/no-SIMD differential =='
+./scripts/test-simd-differential || failed=1
+
 echo '== runner selftest =='
 ./scripts/test-selftest || failed=1
 

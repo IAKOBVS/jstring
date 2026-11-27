@@ -365,6 +365,20 @@ jstr_strnlen_loop(const char *s, size_t maxlen) JSTR_NOEXCEPT
  * @param n  Number of bytes to fill.
  * @return Pointer to one past the last byte written (@p s + @p n).
  */
+/**
+ * @brief jstr_mempset: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_mempset
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_ACCESS((__read_write__, 1, 3))
 JSTR_FUNC
 static JSTR_ATTR_INLINE
@@ -381,6 +395,20 @@ jstr_mempset(void *s, int c, size_t n) JSTR_NOEXCEPT
  * @param c  Byte value to store (converted to unsigned char).
  * @param n  Number of bytes to fill.
  * @return Pointer to one past the last byte written (@p s + @p n).
+ */
+/**
+ * @brief jstr_stpset_len: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_stpset_len
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_ACCESS((__read_write__, 1, 3))
 JSTR_FUNC
@@ -401,6 +429,20 @@ jstr_stpset_len(char *s, int c, size_t n) JSTR_NOEXCEPT
  * @param c  Byte value to store (converted to unsigned char).
  * @return Pointer to the terminating NUL of @p s.
  */
+/**
+ * @brief jstr_stpset: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_stpset
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_ACCESS((__read_write__, 1, 2))
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE
@@ -416,6 +458,20 @@ jstr_stpset(char *s, int c) JSTR_NOEXCEPT
  * @param s  Destination buffer; must be non-null when @p n > 0.
  * @param n  Number of bytes to zero.
  */
+/**
+ * @brief jstr_bzero: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_bzero
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_ACCESS((__read_write__, 1, 2))
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE
@@ -430,6 +486,20 @@ jstr_bzero(void *s, size_t n) JSTR_NOEXCEPT
  *        terminating NUL.
  *
  * @param s  Destination string; must be non-null.
+ */
+/**
+ * @brief jstr_strzero: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_strzero
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE
@@ -470,6 +540,20 @@ jstr_stpzero(char *s) JSTR_NOEXCEPT
  * @param n   Maximum number of bytes to search.
  * @return Pointer to the first matching byte, or NULL if not found.
  */
+/**
+ * @brief jstr_memnchr: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_memnchr
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_ACCESS((__read_only__, 1, 3))
 JSTR_FUNC_PURE
 static JSTR_ATTR_INLINE
@@ -488,6 +572,20 @@ jstr_memnchr(const void *s, int c, size_t sz, size_t n) JSTR_NOEXCEPT
  * @param sz  Size of the buffer @p s.
  * @param n   Maximum number of bytes to search.
  * @return Pointer to the first matching byte, or NULL if not found.
+ */
+/**
+ * @brief jstr_strnchr_len: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_strnchr_len
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_PURE
 static JSTR_ATTR_INLINE
@@ -532,6 +630,20 @@ jstr_mempcpy(void *R dst, const void *R src, size_t sz) JSTR_NOEXCEPT
  * @param n    Number of bytes to copy.
  * @return Pointer to one past the last byte written (@p dst + @p n).
  */
+/**
+ * @brief jstr_mempmove: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_mempmove
+ * @note See header contract and implementation for details.
+ */
 JSTR_ATTR_ACCESS((__write_only__, 1, 3))
 JSTR_FUNC
 static JSTR_ATTR_INLINE
@@ -550,6 +662,20 @@ jstr_mempmove(void *dst, const void *src, size_t n) JSTR_NOEXCEPT
  * @param dst  Destination buffer; must be non-null when @p n > 0.
  * @param src  Source buffer; must be non-null when @p n > 0.
  * @param n    Number of bytes to copy.
+ */
+/**
+ * @brief jstr_strmove_len: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_strmove_len
+ * @note See header contract and implementation for details.
  */
 JSTR_ATTR_ACCESS((__write_only__, 1, 3))
 JSTR_FUNC_VOID

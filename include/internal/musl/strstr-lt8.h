@@ -181,6 +181,20 @@ JSTR_NOEXCEPT
  *
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
+/**
+ * @brief JSTR_CONCAT: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_JSTR_CONCAT
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_PURE
 static char *
 JSTR_CONCAT(JSTR_INTERNAL_STRSTR234_FUNC_NAME, 2)(const unsigned char *h, const unsigned char *n)

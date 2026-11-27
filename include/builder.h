@@ -91,6 +91,20 @@ JSTR_INTERNAL_BEGIN_DECLS
  * \note Capacity is unchanged; caller retains allocated storage.
  * \warning If sz is NULL the behaviour is undefined.
  */
+/**
+ * @brief jstr_empty: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_empty
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE void
 jstr_empty(char *R s, size_t *R sz) JSTR_NOEXCEPT
@@ -366,6 +380,20 @@ jstr_shrink_to_fit(char *R *R s, size_t *R sz, size_t *R cap) JSTR_NOEXCEPT
  * \return JSTR_RET_SUCC if all j->size bytes are written; JSTR_RET_ERR otherwise.
  * \pre j != NULL.
  */
+/**
+ * @brief jstr_io_print: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_io_print
+ * @note See header contract and implementation for details.
+ */
 JSTR_FUNC
 static JSTR_ATTR_INLINE
 jstr_ret_ty
@@ -448,6 +476,38 @@ jstr_internal_cat(char *R *R s, size_t *R sz, size_t *R cap, va_list ap, size_t 
  * \pre s, sz and cap are non-NULL.
  * \note args entries provide ptr and size; ptr may be NULL only with size 0.
  */
+/**
+ * @brief JSTR_ATTR_ACCESS_builder: declare the read-only argument ranges of
+ *   the builder concatenation entry points.
+ * @details The attribute tells the compiler that the fourth and fifth
+ *   arguments of jstr_cat are a read-only array and its element count, so
+ *   loads through the array cannot alias the first three output arguments.
+ * @pre jstr_cat is declared with args as argument 4 and nargs as argument 5.
+ * @post No runtime state changes; the declaration carries the access contract.
+ * @par Side Effects:
+ *   None: this is a compile-time annotation on the following declaration.
+ * @par Threading and Reentrancy:
+ *   N/A for a macro annotation; the annotated function follows its own
+ *   caller-serialization contract.
+ * @anchor spec_JSTR_ATTR_ACCESS_builder
+ * @note The annotation is attached to jstr_cat below.
+ */
+/**
+ * @brief JSTR_NONNULL_builder: declare the non-NULL builder output arguments.
+ * @details Marks the buffer pointer, size pointer, and capacity pointer of
+ *   jstr_cat as non-NULL so callers and the compiler can rely on them.
+ * @pre Arguments 1 through 3 of jstr_cat are non-NULL at every call.
+ * @post No runtime state changes; the declaration carries the non-NULL
+ *   precondition.
+ * @par Side Effects:
+ *   None: this is a compile-time annotation on the following declaration.
+ * @par Threading and Reentrancy:
+ *   N/A for a macro annotation; the annotated function follows its own
+ *   caller-serialization contract.
+ * @anchor spec_JSTR_NONNULL_builder
+ * @note The annotation is attached to jstr_cat below.
+ */
+
 JSTR_FUNC_MAY_NULL
 JSTR_ATTR_ACCESS((__read_only__, 4, 5))
 JSTR_NONNULL((1))
@@ -485,6 +545,7 @@ jstr_cat(char *R *R s, size_t *R sz, size_t *R cap, const jstr_cat_arg_ty *args,
  * \return JSTR_RET_SUCC on success; JSTR_RET_ERR on allocation failure.
  * \pre j != NULL.
  */
+
 JSTR_FUNC_MAY_NULL
 JSTR_NONNULL((1))
 static JSTR_ATTR_INLINE
@@ -530,6 +591,20 @@ jstr_append_len_unsafe_p(char *R s, size_t sz, const char *R src, size_t src_len
  * \param[in] src NUL-terminated source string.
  * \pre s has enough space for src.
  * \warning No bounds checking; caller must ensure capacity.
+ */
+/**
+ * @brief jstr_append_unsafe: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_append_unsafe
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE void
@@ -599,6 +674,20 @@ jstr_append_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R src, si
  * \param[in] c Fill character (converted to unsigned char).
  * \pre s is non-NULL and NUL-terminated.
  * \note Does not resize or reallocate.
+ */
+/**
+ * @brief jstr_strset: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_strset
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE void
@@ -679,6 +768,20 @@ jstr_assignnchr(char *R *R s, size_t *R sz, size_t *R cap, int c, size_t n) JSTR
  * \return Pointer past the last filled byte (borrows s; no NUL written; caller ensures capacity).
  * \pre s has at least sz + n writable bytes.
  * \warning No bounds checking and no NUL termination.
+ */
+/**
+ * @brief jstr_pushbackn_len_unsafe_p: <purpose>.
+ *
+ * @details <description>.
+ *
+ * @pre <preconditions>.
+ * @post <postconditions>.
+ * @par Side Effects:
+ *   <none or describe>.
+ * @par Threading and Reentrancy:
+ *   <threading/reentrancy>.
+ * @anchor spec_jstr_pushbackn_len_unsafe_p
+ * @note See header contract and implementation for details.
  */
 JSTR_FUNC
 static JSTR_ATTR_INLINE char *
