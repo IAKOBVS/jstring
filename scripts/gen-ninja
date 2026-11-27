@@ -44,6 +44,8 @@ class MakeVars:
     bindir: str
     test_objdir: str
     test_bindir: str
+    test_reg_hdr: str
+    test_reg_src: str
     cc: str
     cflags: str
     test_base: str
@@ -62,6 +64,8 @@ class MakeVars:
     reg_hdrs: list[str]
     all_gens: list[str]
     testsrc: list[str]
+    test_argv: list[str]
+    test_groups: list[str]
     fuzz_tests: list[str]
     fuzz_src: str
     variants: list[Variant]
@@ -108,6 +112,8 @@ def load_vars() -> MakeVars:
         bindir=scalar("BINDIR"),
         test_objdir=scalar("TEST_OBJDIR"),
         test_bindir=scalar("TEST_BINDIR"),
+        test_reg_hdr=scalar("TEST_REG_HDR"),
+        test_reg_src=scalar("TEST_REG_SRC"),
         cc=scalar("CC"),
         cflags=scalar("CFLAGS"),
         test_base=scalar("TEST_BASE"),
@@ -126,6 +132,8 @@ def load_vars() -> MakeVars:
         reg_hdrs=words("REG_HDRS"),
         all_gens=words("ALL_GENS"),
         testsrc=words("TESTSRC"),
+        test_argv=words("TEST_ARGV"),
+        test_groups=words("TEST_GROUPS"),
         fuzz_tests=words("FUZZ_TESTS"),
         fuzz_src=scalar("FUZZ_SRC"),
         variants=variants,
@@ -172,6 +180,22 @@ def testkey(src: str) -> str:
     return rel[:-2].replace(os.sep, "_")
 
 
+def testgroup(src: str) -> str:
+    rel = os.path.relpath(src, ROOT / "tests")
+    if not rel.endswith(".c"):
+        sys.exit(f"gen-ninja: unexpected test source {src}")
+    parts = rel[:-2].split(os.sep)
+    return "_".join(parts[:-1]) if len(parts) > 1 else "root"
+
+
+def testentry(key: str) -> str:
+    return "jstr_test_%s_main" % key.replace("-", "_")
+
+
+def reg_obj(test_objdir: str, name: str) -> str:
+    return os.path.join(test_objdir, "test-registry_%s.o" % name)
+
+
 def header_to_gen(hdr: str, hdrgen: str) -> str:
     rel = os.path.relpath(hdr, ROOT / "include")
     return os.path.join(hdrgen, rel)
@@ -193,6 +217,8 @@ def main() -> None:
     bindir = v.bindir
     test_objdir = v.test_objdir
     test_bindir = v.test_bindir
+    test_reg_hdr = v.test_reg_hdr
+    test_reg_src = v.test_reg_src
     cc = v.cc
     cflags = v.cflags
     test_base = v.test_base
@@ -210,6 +236,12 @@ def main() -> None:
     reg_hdrs = v.reg_hdrs
     all_gens = v.all_gens
     testsrc = v.testsrc
+    test_argv: set[str] = {os.path.abspath(p) for p in v.test_argv}
+    groups_from_sources = sorted(
+        {testgroup(src) for src in testsrc if not src.startswith(test_impl_dir + os.sep)}
+    )
+    if groups_from_sources != sorted(v.test_groups):
+        sys.exit("gen-ninja: TEST_GROUPS does not match TESTSRC")
     fuzz_tests: set[str] = {os.path.abspath(p) for p in v.fuzz_tests}
     fuzz_src = v.fuzz_src
     variants = v.variants
@@ -293,6 +325,31 @@ def main() -> None:
             w("  depfile = $out.d")
             w("  deps = gcc")
             w("")
+        w("rule cc_suite_test_%s" % name)
+        w(
+            "  command = %s %s %s %s -include %s -Dmain=$test_entry "
+            "-DJSTR_TEST_ENTRY=$test_entry "
+            '-DJSTR_TEST_KEY=\\"$test_key\\" -DJSTR_TEST_ARGV=$test_argv '
+            "-MMD -MP -MF $out.d -c $in -o $out"
+            % (
+                join_tokens(cc),
+                join_tokens(test_base),
+                tv,
+                join_tokens(test_decl),
+                shq(test_reg_hdr),
+            )
+        )
+        w("  depfile = $out.d")
+        w("  deps = gcc")
+        w("")
+        w("rule cc_reg_%s" % name)
+        w(
+            "  command = %s %s %s -MMD -MP -MF $out.d -c $in -o $out"
+            % (join_tokens(cc), join_tokens(test_base), tv)
+        )
+        w("  depfile = $out.d")
+        w("  deps = gcc")
+        w("")
         w("rule ld_test_%s" % name)
         w(
             "  command = %s %s %s $in -L%s -Wl,-rpath,%s -ljstr -o $out"
@@ -332,36 +389,58 @@ def main() -> None:
     w("build %s: ld_lib %s" % (np(lib), " ".join(np(o) for o in objs)))
 
     testbins: list[str] = []
+    suite_members: dict[str, list[str]] = {g: [] for g in v.test_groups}
     for src in testsrc:
         key = testkey(src)
+        is_impl = src.startswith(test_impl_dir + os.sep)
+        if not is_impl:
+            suite_members[testgroup(src)].append(src)
         for variant in variants:
             name = variant.name
             obj = os.path.join(test_objdir, "%s_%s.o" % (key, name))
-            binp = os.path.join(test_bindir, "%s_%s" % (key, name))
-            is_impl = src.startswith(test_impl_dir + os.sep)
-            rule = "cc_test_impl_%s" % name if is_impl else "cc_test_%s" % name
-            w(
-                "build %s: %s %s | %s || %s"
-                % (
-                    np(obj),
-                    rule,
-                    np(src),
-                    np(os.path.join(hdrgen, "jstr.h")),
-                    " ".join(np(g) for g in all_gens),
+            if is_impl:
+                w(
+                    "build %s: cc_test_impl_%s %s | %s || %s"
+                    % (
+                        np(obj),
+                        name,
+                        np(src),
+                        np(os.path.join(hdrgen, "jstr.h")),
+                        " ".join(np(g) for g in all_gens),
+                    )
                 )
-            )
-            inputs: list[str] = [np(obj)]
-            if os.path.abspath(src) in fuzz_tests:
-                fobj = os.path.join(test_objdir, "fuzz-regex_%s.o" % name)
-                inputs.append(np(fobj))
-            w(
-                "build %s: ld_test_%s %s || %s"
-                % (np(binp), name, " ".join(inputs), np(lib))
-            )
-            testbins.append(binp)
+                binp = os.path.join(test_bindir, "%s_%s" % (key, name))
+                inputs: list[str] = [np(obj)]
+                if os.path.abspath(src) in fuzz_tests:
+                    fobj = os.path.join(test_objdir, "fuzz-regex_%s.o" % name)
+                    inputs.append(np(fobj))
+                w(
+                    "build %s: ld_test_%s %s || %s"
+                    % (np(binp), name, " ".join(inputs), np(lib))
+                )
+                testbins.append(binp)
+            else:
+                w(
+                    "build %s: cc_suite_test_%s %s | %s %s || %s"
+                    % (
+                        np(obj),
+                        name,
+                        np(src),
+                        np(os.path.join(hdrgen, "jstr.h")),
+                        np(test_reg_hdr),
+                        " ".join(np(g) for g in all_gens),
+                    )
+                )
+                w("  test_entry = %s" % testentry(key))
+                w("  test_key = %s" % key)
+                w("  test_argv = %d" % (1 if os.path.abspath(src) in test_argv else 0))
 
     for variant in variants:
         name = variant.name
+        w(
+            "build %s: cc_reg_%s %s"
+            % (np(reg_obj(test_objdir, name)), name, np(test_reg_src))
+        )
         w(
             "build %s: cc_test_%s %s | %s || %s"
             % (
@@ -372,6 +451,23 @@ def main() -> None:
                 " ".join(np(g) for g in all_gens),
             )
         )
+
+    for group in v.test_groups:
+        for variant in variants:
+            name = variant.name
+            inputs = [
+                np(os.path.join(test_objdir, "%s_%s.o" % (testkey(src), name)))
+                for src in suite_members[group]
+            ]
+            inputs.append(np(reg_obj(test_objdir, name)))
+            if any(os.path.abspath(src) in fuzz_tests for src in suite_members[group]):
+                inputs.append(np(os.path.join(test_objdir, "fuzz-regex_%s.o" % name)))
+            binp = os.path.join(test_bindir, "%s_%s" % (group, name))
+            w(
+                "build %s: ld_test_%s %s || %s"
+                % (np(binp), name, " ".join(inputs), np(lib))
+            )
+            testbins.append(binp)
 
     w("")
     w("build headers: phony %s" % " ".join(np(g) for g in all_gens))
@@ -386,7 +482,7 @@ def main() -> None:
     path.write_text("\n".join(out))
     print(
         "gen-ninja: wrote %s (%d test binaries, %d variants)"
-        % (path, len(testsrc), len(variants)),
+        % (path, len(testbins), len(variants)),
         file=sys.stderr,
     )
 

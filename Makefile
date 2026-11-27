@@ -140,13 +140,16 @@ $(BUILD) $(OBJDIR) $(LIBDIR) $(SRCGEN) $(HDRGEN) $(BINDIR):
 # Tests — incremental, parallel compilation
 # ═══════════════════════════════════════════════════════════════
 # Each tests/*.c is compiled into per-variant objects under build/test-obj/
-# with -MMD -MP dependency tracking (so header changes trigger rebuilds),
-# and linked into runnable binaries under build/test-bin/. scripts/test then
-# only links already-built objects (never recompiles unchanged sources).
-# The four variants are: {normal, -march=native} × {fast, -DJSTR_TEST_SLOW=1}.
+# with -MMD -MP dependency tracking (so header changes trigger rebuilds).
+# Suite tests link into one binary per directory/variant; tests/impl stay
+# per-file because they define JSTR_IMPLEMENTATION symbols. scripts/test
+# invokes suite binaries with an individual test selector. The four variants
+# are: {normal, -march=native} × {fast, -DJSTR_TEST_SLOW=1}.
 
 TEST_OBJDIR := $(BUILD)/test-obj
 TEST_BINDIR := $(BUILD)/test-bin
+TEST_REG_HDR := $(SCRIPTS)/test-registry.h
+TEST_REG_SRC := $(SCRIPTS)/test-registry.c
 TESTSRC_ALL := $(shell find $(REPO)/tests -type f -name '*.c')
 # fuzz-regex.c provides the shared fuzz_regex_patterns() implementation; it
 # is not a standalone test (no main), only linked into the fuzz-regex tests.
@@ -156,13 +159,16 @@ FUZZ_SRC    := $(REPO)/tests/fuzz-regex.c
 # -include jstr.h + DECL_ONLY build) — excluded from the suite.
 TEST_SKIP   := $(REPO)/tests/repro_crash.c $(REPO)/tests/repro-replace-color.c
 TESTSRC     := $(filter-out $(FUZZ_SRC) $(TEST_SKIP),$(TESTSRC_ALL))
+TEST_IMPL_DIR  := $(REPO)/tests/impl
+IMPL_TESTS  := $(filter $(TEST_IMPL_DIR)/%,$(TESTSRC))
+SUITE_TESTS := $(filter-out $(IMPL_TESTS),$(TESTSRC))
+TEST_ARGV   := $(shell grep -l 'main.int argc' $(SUITE_TESTS) 2>/dev/null)
 
 TEST_SANITIZE ?= -fsanitize=address
 TEST_BASE  := -std=c99 -Wall -Wextra -Wno-unused-result -O2 -g $(TEST_SANITIZE) -D_XOPEN_SOURCE=700
 TEST_DECL  := -DJSTR_DECL_ONLY -include $(HDRGEN)/jstr.h -iquote $(HDRGEN)
 # Tests under tests/impl need JSTR_IMPLEMENTATION so they can call internal
 # statics directly; every other test sees declarations only.
-TEST_IMPL_DIR  := $(REPO)/tests/impl
 TEST_IMPL_DECL := -DJSTR_IMPLEMENTATION=1 -include $(HDRGEN)/jstr.h -iquote $(HDRGEN)
 test-decl = $(if $(filter $(TEST_IMPL_DIR)/%,$(2)),$(TEST_IMPL_DECL),$(TEST_DECL))
 
@@ -185,9 +191,26 @@ FUZZ_TESTS := $(shell grep -rl 'fuzz-regex\.h' $(REPO)/tests 2>/dev/null)
 # relative to tests/ is preserved (slashes become underscores) so files with
 # the same basename in different subdirectories do not shadow each other.
 testkey = $(subst /,_,$(patsubst $(REPO)/tests/%.c,%,$(1)))
+testrel = $(patsubst $(REPO)/tests/%.c,%,$(1))
+testgroup = $(if $(findstring /,$(call testrel,$(1))),$(subst /,_,$(patsubst %/,%,$(dir $(call testrel,$(1))))),root)
+testsym = $(subst -,_,$(1))
+testentry = jstr_test_$(call testsym,$(1))_main
 
 test-obj = $(TEST_OBJDIR)/$(1)_$(2).o
 test-bin = $(TEST_BINDIR)/$(1)_$(2)
+reg-obj = $(TEST_OBJDIR)/test-registry_$(1).o
+suite-bin = $(TEST_BINDIR)/$(1)_$(2)
+
+TEST_GROUPS := $(sort $(foreach src,$(SUITE_TESTS),$(call testgroup,$(src))))
+suite-srcs = $(foreach src,$(SUITE_TESTS),$(if $(filter $(1),$(call testgroup,$(src))),$(src)))
+suite-objs = $(foreach src,$(call suite-srcs,$(1)),$(call test-obj,$(call testkey,$(src)),$(2))) $(call reg-obj,$(2))
+suite-fuzz = $(if $(filter $(FUZZ_TESTS),$(call suite-srcs,$(1))),$(FUZZ_OBJ_$(2)))
+test-run-bin = $(if $(filter $(TEST_IMPL_DIR)/%,$(2)),$(call test-bin,$(1),$(3)),$(call suite-bin,$(call testgroup,$(2)),$(3)))
+
+REG_OBJ_v0 := $(call reg-obj,v0)
+REG_OBJ_v1 := $(call reg-obj,v1)
+REG_OBJ_v2 := $(call reg-obj,v2)
+REG_OBJ_v3 := $(call reg-obj,v3)
 
 # Shared fuzz-regex implementation objects (one per variant).
 FUZZ_OBJ_v0 := $(TEST_OBJDIR)/fuzz-regex_v0.o
@@ -200,6 +223,7 @@ FUZZ_OBJ_v3 := $(TEST_OBJDIR)/fuzz-regex_v3.o
 test-sup = $(if $(filter $(2),$(FUZZ_TESTS)),$(FUZZ_OBJ_$(3)))
 
 TESTBINS :=
+SUITEBINS :=
 
 # $(1)=test key, $(2)=src path, $(3)=variant
 # NOTE: every per-iteration value must be referenced via $(call ...) with
@@ -219,13 +243,31 @@ $(call test-bin,$(1),$(3)): $(call test-obj,$(1),$(3)) $(call test-sup,$(1),$(2)
 TESTBINS += $(call test-bin,$(1),$(3))
 endef
 
+define SUITE_TEST_rules
+$(call test-obj,$(1),$(3)): $(2) $(HDRGEN)/jstr.h $(TEST_REG_HDR) | $(TEST_OBJDIR) $(ALL_GENS)
+	@echo "  CC  [$(3)] $(notdir $(2))"
+	@$$(CC) $(TEST_BASE) $(TV_FLAGS_$(3)) $(TEST_DECL) -include $(TEST_REG_HDR) -Dmain=$(call testentry,$(1)) -DJSTR_TEST_ENTRY=$(call testentry,$(1)) -DJSTR_TEST_KEY="\"$(1)\"" -DJSTR_TEST_ARGV=$(if $(filter $(2),$(TEST_ARGV)),1,0) -MMD -MP -c $(2) -o $$@
+endef
+
+define REG_rules
+$(call reg-obj,$(1)): $(TEST_REG_SRC) $(TEST_REG_HDR) | $(TEST_OBJDIR)
+	@echo "  CC  [$(1)] test-registry.c"
+	@$(CC) $(TEST_BASE) $(TV_FLAGS_$(1)) -MMD -MP -c $(TEST_REG_SRC) -o $$@
+endef
+
+define SUITE_rules
+$(call suite-bin,$(1),$(3)): $(call suite-objs,$(1),$(3)) $(call suite-fuzz,$(1),$(3)) | $(LIB) $(TEST_BINDIR)
+	@echo "  LD  [$(3)] suite $(1)"
+	@$$(CC) $(TEST_BASE) $(TV_FLAGS_$(3)) $(call suite-objs,$(1),$(3)) $(call suite-fuzz,$(1),$(3)) -L$(LIBDIR) -Wl,-rpath,$(LIBDIR) -ljstr -o $$@
+SUITEBINS += $(call suite-bin,$(1),$(3))
+endef
+
 # All fuzz-regex.c objects (shared impl, per variant).
 define FUZZ_rules
 $(FUZZ_OBJ_$(1)): $(FUZZ_SRC) $(HDRGEN)/jstr.h | $(TEST_OBJDIR) $(ALL_GENS)
 	@echo "  CC  [$(1)] fuzz-regex.c"
 	@$(CC) $(TEST_BASE) $(TV_FLAGS_$(1)) $(TEST_DECL) -MMD -MP -c $(FUZZ_SRC) -o $$@
 endef
-$(foreach v,$(TVARS),$(eval $(call FUZZ_rules,$(v))))
 
 # Test rules and the thousands of test dependency files are only needed when
 # building tests. The recursive run-only make (goals run-*) skips both, so it
@@ -234,8 +276,13 @@ TEST_BUILD_GOALS := $(filter test testbuild,$(MAKECMDGOALS))
 TEST_RUN_GOALS   := $(filter test run-%,$(MAKECMDGOALS))
 
 ifneq ($(TEST_BUILD_GOALS),)
-# Per test × variant compile+l link rules.
-$(foreach src,$(TESTSRC),$(foreach v,$(TVARS),$(eval $(call TEST_rules,$(call testkey,$(src)),$(src),$(v)))))
+# Per test × variant compile rules, one link per implementation test and one
+# link per suite directory/variant.
+$(foreach src,$(IMPL_TESTS),$(foreach v,$(TVARS),$(eval $(call TEST_rules,$(call testkey,$(src)),$(src),$(v)))))
+$(foreach src,$(SUITE_TESTS),$(foreach v,$(TVARS),$(eval $(call SUITE_TEST_rules,$(call testkey,$(src)),$(src),$(v)))))
+$(foreach v,$(TVARS),$(eval $(call REG_rules,$(v))))
+$(foreach v,$(TVARS),$(eval $(call FUZZ_rules,$(v))))
+$(foreach g,$(TEST_GROUPS),$(foreach v,$(TVARS),$(eval $(call SUITE_rules,$(g),$(v)))))
 
 # Auto-dependency tracking for test objects.
 -include $(wildcard $(TEST_OBJDIR)/*.d)
@@ -260,10 +307,10 @@ RUN_TARGETS :=
 # $(1)=test key, $(2)=src path, $(3)=variant
 define RUN_rules
 .PHONY: run-$(1)-$(3)
-run-$(1)-$(3): $(call test-bin,$(1),$(3))
+run-$(1)-$(3): $(call test-run-bin,$(1),$(2),$(3))
 	@mkdir -p $(BUILD)/test-logs; \
 	log=$(BUILD)/test-logs/$(1)_$(3).log; \
-	if LD_LIBRARY_PATH=$(LIBDIR) $$< >$$log 2>&1; then \
+	if LD_LIBRARY_PATH=$(LIBDIR) $$< $(1) >$$log 2>&1; then \
 		rm -f $$log; \
 		echo 'PASS: $(1) [$(TV_LABEL_$(3))]'; \
 	else \
@@ -314,7 +361,7 @@ doc-check:
 	doxygen docs/Doxyfile
 
 # Build all test variant binaries incrementally (does not run them).
-testbuild: headers $(LIB) $(TESTBINS)
+testbuild: headers $(LIB) $(TESTBINS) $(SUITEBINS)
 
 # Compile and run a single test (used by scripts/test1).
 #   make test1 SRC=tests/foo.c [TMPDIR=/tmp] [FLAGS="..."]
@@ -368,6 +415,8 @@ ninja-vars:
 	@printf '@@BINDIR@@%s\n' '$(BINDIR)'
 	@printf '@@TEST_OBJDIR@@%s\n' '$(TEST_OBJDIR)'
 	@printf '@@TEST_BINDIR@@%s\n' '$(TEST_BINDIR)'
+	@printf '@@TEST_REG_HDR@@%s\n' '$(TEST_REG_HDR)'
+	@printf '@@TEST_REG_SRC@@%s\n' '$(TEST_REG_SRC)'
 	@printf '@@CC@@%s\n' '$(CC)'
 	@printf '@@CFLAGS@@%s\n' '$(CFLAGS)'
 	@printf '@@TEST_BASE@@%s\n' '$(TEST_BASE)'
@@ -386,6 +435,8 @@ ninja-vars:
 	@printf '@@REG_HDRS@@%s\n' '$(REG_HDRS)'
 	@printf '@@ALL_GENS@@%s\n' '$(ALL_GENS)'
 	@printf '@@TESTSRC@@%s\n' '$(TESTSRC)'
+	@printf '@@TEST_ARGV@@%s\n' '$(TEST_ARGV)'
+	@printf '@@TEST_GROUPS@@%s\n' '$(TEST_GROUPS)'
 	@printf '@@FUZZ_TESTS@@%s\n' '$(FUZZ_TESTS)'
 	@printf '@@FUZZ_SRC@@%s\n' '$(FUZZ_SRC)'
 	@printf '@@TVARS@@%s\n' '$(TVARS)'
