@@ -2,7 +2,7 @@
 #include "jstr.h"
 
 JSTR_INTERNAL_BEGIN_DECLS
-int declared_inside;
+static int declared_inside;
 JSTR_INTERNAL_END_DECLS
 
 int

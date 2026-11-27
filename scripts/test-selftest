@@ -1,10 +1,10 @@
 #!/bin/sh
 # test-selftest — regression tests for scripts/test itself.
 #
-# Uses fake test binaries in temporary directories (with the incremental
+# Uses fake suite binaries in temporary directories (with the incremental
 # build and parser golden tests disabled) to exercise pass/fail reporting,
-# filtering, timeouts, fail-fast, and error exits. Run via `make test-runner`
-# or directly.
+# filtering, timeouts, fail-fast, selectors, and error exits. Run via
+# `make test-runner` or directly.
 
 set -u
 
@@ -26,8 +26,15 @@ mkbin() { # $1 dir, $2 name, $3 shell body
 	printf '#!/bin/sh\n%s\n' "$3" >"$1/$2"
 	chmod +x "$1/$2"
 }
-passbin() { mkbin "$1" "$2" 'exit 0'; }
-failbin() { mkbin "$1" "$2" "echo 'boom from $2' >&2; exit 3"; }
+suitebin() { # $1 dir, $2 group, $3 variant, $4 shell body ($1 = selector at runtime)
+	mkdir -p "$1"
+	printf '#!/bin/sh\n%s\n' "$4" >"$1/${2}_${3}"
+	chmod +x "$1/${2}_${3}"
+}
+passsuite() { suitebin "$1" "$2" "$3" 'exit 0'; }
+failsuite() {
+	suitebin "$1" "$2" "$3" "echo \"boom from $2/\$1\" >&2; exit 3"
+}
 
 run() { # $1 bindir, $2 logdir, rest: args
 	b=$1
@@ -44,8 +51,7 @@ count() { printf '%s\n' "$1" | grep -c "$2"; }
 # ─── 1. all pass + filter restricts the run ───
 B=$TMP/pass
 for v in v0 v1 v2 v3; do
-	passbin "$B" "test-strchr_$v"
-	passbin "$B" "test-strcmp_$v"
+	passsuite "$B" root "$v"
 done
 out=$(run "$B" "$TMP/pass-logs" test-strchr)
 rc=$?
@@ -61,12 +67,12 @@ fi
 # ─── 2. failure is reported with output and a saved log ───
 B=$TMP/fail
 L=$TMP/fail-logs
-failbin "$B" test-strchr_v0
-for v in v1 v2 v3; do passbin "$B" "test-strchr_$v"; done
+failsuite "$B" root v0
+for v in v1 v2 v3; do passsuite "$B" root "$v"; done
 out=$(run "$B" "$L" test-strchr)
 rc=$?
 if [ "$rc" -eq 1 ] && [ "$(count "$out" '^FAIL')" -eq 1 ] &&
-	printf '%s\n' "$out" | grep -q 'boom from test-strchr_v0' &&
+	printf '%s\n' "$out" | grep -q 'boom from root/test-strchr' &&
 	[ -f "$L/test-strchr_v0.log" ]; then
 	ok 'failing test exits nonzero, prints output, saves log'
 else
@@ -77,8 +83,8 @@ fi
 # ─── 3. timeout kills a hung test ───
 if command -v timeout >/dev/null 2>&1; then
 	B=$TMP/hang
-	mkbin "$B" test-strchr_v0 'sleep 5'
-	for v in v1 v2 v3; do passbin "$B" "test-strchr_$v"; done
+	suitebin "$B" root v0 'sleep 5'
+	for v in v1 v2 v3; do passsuite "$B" root "$v"; done
 	out=$(run "$B" "$TMP/hang-logs" --timeout 1 -j1 test-strchr)
 	rc=$?
 	if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'timeout 1s'; then
@@ -91,10 +97,10 @@ fi
 
 # ─── 4. --fail-fast stops after the first failure (single worker) ───
 B=$TMP/ff
-failbin "$B" test-strchr_v0
-failbin "$B" test-strchr_v1
-passbin "$B" test-strchr_v2
-passbin "$B" test-strchr_v3
+failsuite "$B" root v0
+failsuite "$B" root v1
+passsuite "$B" root v2
+passsuite "$B" root v3
 out=$(run "$B" "$TMP/ff-logs" -k -j1 test-strchr)
 rc=$?
 if [ "$rc" -eq 1 ] && [ "$(count "$out" '^FAIL')" -eq 1 ]; then
@@ -106,7 +112,7 @@ fi
 
 # ─── 5. verbose mode prints per-test durations ───
 B=$TMP/verbose
-passbin "$B" test-strchr_v0
+passsuite "$B" root v0
 out=$(run "$B" "$TMP/verbose-logs" -v test-strchr)
 rc=$?
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^PASS: test-strchr \[fast\] ([0-9]*ms)'; then
@@ -139,7 +145,7 @@ fi
 # ─── 8. tests run in a private working directory ───
 # Fake binaries are keyed by real tests/ sources, so use an existing name.
 B=$TMP/cwd
-mkbin "$B" test-strchr_v0 'pwd > "$(dirname "$0")/../cwd-probe"; touch selftest-relative-file; exit 0'
+suitebin "$B" root v0 'pwd > "$(dirname "$0")/../cwd-probe"; touch selftest-relative-file; exit 0'
 out=$(run "$B" "$TMP/cwd-logs" -j1 test-strchr)
 rc=$?
 probe=$(cat "$TMP/cwd-probe" 2>/dev/null || true)
@@ -160,8 +166,7 @@ esac
 
 # ─── 9. previous timings order slow tests first (LPT) ───
 B=$TMP/order
-passbin "$B" test-strchr_v0
-mkbin "$B" test-strcmp_v0 'sleep 0.3; exit 0'
+suitebin "$B" root v0 'case "$1" in test-strchr) exit 0 ;; test-strcmp) sleep 0.3; exit 0 ;; *) exit 2 ;; esac'
 out1=$(JSTR_TEST_TIMES_OVERRIDE=$TMP/order-times run "$B" "$TMP/order-logs" -j1)
 out2=$(JSTR_TEST_TIMES_OVERRIDE=$TMP/order-times run "$B" "$TMP/order-logs" -j1)
 first1=$(printf '%s\n' "$out1" | grep '^PASS' | head -n 1)
@@ -183,7 +188,7 @@ B=$TMP/stale
 L=$TMP/stale-logs
 mkdir -p "$L"
 : >"$L/test-strchr_v0.log"
-passbin "$B" test-strchr_v0
+passsuite "$B" root v0
 out=$(run "$B" "$L" test-strchr)
 rc=$?
 if [ "$rc" -eq 0 ] && [ ! -e "$L/test-strchr_v0.log" ]; then
@@ -195,7 +200,7 @@ fi
 
 # ─── 11. default build uses Ninja; --make opts out ───
 B=$TMP/buildtool
-for v in v0 v1 v2 v3; do passbin "$B" "test-strchr_$v"; done
+for v in v0 v1 v2 v3; do passsuite "$B" root "$v"; done
 mkdir -p "$TMP/ninja-bin" "$TMP/make-bin"
 printf '#!/bin/sh\ntouch "%s/ninja-called"\nexit 0\n' "$TMP" >"$TMP/ninja-bin/ninja"
 printf '#!/bin/sh\ntouch "%s/make-called"\nexit 0\n' "$TMP" >"$TMP/make-bin/make"
@@ -222,6 +227,20 @@ if [ "$rc" -eq 0 ] && [ -f "$TMP/make-called" ] &&
 	ok '--make builds with make'
 else
 	bad "--make build (rc=$rc, called=$([ -f "$TMP/make-called" ] && echo yes || echo no))"
+	printf '%s\n' "$out"
+fi
+
+# ─── 12. suite binaries receive the individual test key ───
+B=$TMP/selector
+for v in v0 v1 v2 v3; do
+	suitebin "$B" root "$v" 'case "${1-}" in test-strchr) exit 0 ;; *) echo "missing selector: ${1-none}" >&2; exit 4 ;; esac'
+done
+out=$(run "$B" "$TMP/selector-logs" test-strchr)
+rc=$?
+if [ "$rc" -eq 0 ] && [ "$(count "$out" '^PASS')" -eq 4 ]; then
+	ok 'suite binaries receive the individual test selector'
+else
+	bad "suite selector (rc=$rc, output follows)"
 	printf '%s\n' "$out"
 fi
 

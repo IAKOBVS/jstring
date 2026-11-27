@@ -52,6 +52,7 @@ BINDIR=${JSTR_TEST_BINDIR:-$ROOT/build/test-bin}
 LIBDIR=${JSTR_TEST_LIBDIR:-$ROOT/build/lib}
 LOGDIR=${JSTR_TEST_LOGDIR:-$ROOT/build/test-logs}
 TIMEFILE=${JSTR_TEST_TIMES:-$ROOT/build/test-times}
+TAB=$(printf '\t')
 USE_TIMES=1
 [ "${JSTR_TEST_NO_TIMES:-0}" = 1 ] && USE_TIMES=0
 : "${MAKE:=make}"
@@ -274,7 +275,7 @@ trap 'on_signal 143' TERM
 # ─── Discover the binaries for tests that still exist as sources ───
 # Deriving from tests/**/*.c (rather than globbing build/test-bin) keeps stale
 # binaries for renamed/removed tests from running, matching the Makefile's
-# source-driven target list.
+# source-driven target list. Each record is: binary, test key, variant.
 discover() {
 	find "$ROOT/tests" -type f -name '*.c' \
 		! -path "$ROOT/tests/fuzz-regex.c" \
@@ -283,8 +284,8 @@ discover() {
 		LC_ALL=C sort |
 		while IFS= read -r src; do
 			rel=${src#"$ROOT/tests/"}
-			key=${rel%.c}
-			key=$(printf '%s' "$key" | tr '/' '_')
+			rel=${rel%.c}
+			key=$(printf '%s' "$rel" | tr '/' '_')
 			if [ -n "$FILTERS" ]; then
 				matched=0
 				for f in $FILTERS; do
@@ -300,10 +301,20 @@ discover() {
 				done
 				[ "$matched" = 1 ] || continue
 			fi
+			case $rel in
+			impl/*)
+				prefix=$key
+				;;
+			*)
+				prefix=${rel%/*}
+				[ "$prefix" = "$rel" ] && prefix=root
+				prefix=$(printf '%s' "$prefix" | tr '/' '_')
+				;;
+			esac
 			for v in v0 v1 v2 v3; do
-				bin=$BINDIR/${key}_${v}
+				bin=$BINDIR/${prefix}_${v}
 				if [ -x "$bin" ]; then
-					printf '%s\n' "$bin"
+					printf '%s%s%s%s%s%s%s%s%s\n' "$bin" "$TAB" "${key}_${v}" "$TAB" "$key" "$TAB" "$v"
 				fi
 			done
 		done >"$STATE/bins"
@@ -327,9 +338,9 @@ fi
 order_bins() {
 	[ "$USE_TIMES" = 1 ] || return 0
 	[ -f "$TIMEFILE" ] || return 0
-	awk '
+	awk -F '\t' '
 		NR == FNR { if (NF >= 2) t[$2] = $1 + 0; next }
-		{ printf "%.0f\t%s\n", (($1 in t) ? t[$1] : 50), $1 }
+		{ printf "%.0f\t%s\t%s\t%s\t%s\n", (($2 in t) ? t[$2] : 50), $1, $2, $3, $4 }
 	' "$TIMEFILE" "$STATE/bins" |
 		LC_ALL=C sort -rn |
 		cut -f2- >"$STATE/bins.ordered" || return 0
@@ -347,8 +358,8 @@ while [ "$i" -lt "$JOBS" ]; do
 	i=$((i + 1))
 done
 i=0
-while IFS= read -r bin; do
-	printf '%s\n' "$bin" >>"$STATE/list.$i"
+while IFS= read -r record; do
+	printf '%s\n' "$record" >>"$STATE/list.$i"
 	i=$((i + 1))
 	[ "$i" -ge "$JOBS" ] && i=0
 done <"$STATE/bins"
@@ -366,18 +377,15 @@ worker() {
 		WORK=$STATE
 	fi
 	cd "$WORK" 2>/dev/null || cd "$STATE" || exit 1
-	while IFS= read -r bin; do
+	while IFS="$TAB" read -r bin base key variant; do
 		[ -n "$bin" ] || continue
 		[ -f "$STATE/stop" ] && break
-		base=${bin##*/}
-		variant=${base##*_}
-		key=${base%_$variant}
 		label=$(variant_label "$variant")
 		start=$(now_ms)
 		if [ "$TIMEOUT_SECS" -gt 0 ]; then
-			LD_LIBRARY_PATH="$LIBDIR" "$TIMEOUT_BIN" "$TIMEOUT_SECS" "$bin" >"$STATE/log.$w" 2>&1
+			LD_LIBRARY_PATH="$LIBDIR" "$TIMEOUT_BIN" "$TIMEOUT_SECS" "$bin" "$key" >"$STATE/log.$w" 2>&1
 		else
-			LD_LIBRARY_PATH="$LIBDIR" "$bin" >"$STATE/log.$w" 2>&1
+			LD_LIBRARY_PATH="$LIBDIR" "$bin" "$key" >"$STATE/log.$w" 2>&1
 		fi
 		rc=$?
 		d=$(($(now_ms) - start))
