@@ -129,11 +129,24 @@ typedef enum {
  * "not beginning of line" for anchored (`^`) matching, based on `cflags`
  * (JSTR_RE_CF_NEWLINE).
  *
+ * @pre str is non-NULL and curr_idx <= strlen(str); cflags holds
+ *      JSTR_RE_CF_* bits from the matching jstr_re_comp call.
  * @param str const char *str Base string (non-NULL).
  * @param curr_idx size_t curr_idx Byte offset of the current search position.
  * @param cflags int cflags Compilation flags (JSTR_RE_CF_*).
  *
  * @return int 0 if beginning of line/string, else JSTR_RE_EF_NOTBOL.
+ * @post Returns 0 when str + curr_idx is a line/string start (or the
+ *       preceding byte is '\n' under JSTR_RE_CF_NEWLINE), otherwise
+ *       JSTR_RE_EF_NOTBOL; nothing is written.
+ * @par Side Effects:
+ *   None; reads only the objects named in @param and writes nothing except
+ *   its return value.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the objects named in @param. Callers must serialize concurrent
+ *   mutation of those objects. No allocation, regex calls, or stderr
+ *   output, so it introduces no async-signal-safety restriction of its own.
  *
  * @note Internal helper; assumes `str` non-NULL and `curr_idx` in bounds.
  */
@@ -161,11 +174,25 @@ jstr_internal_re_notbol(const char *str, size_t curr_idx, int cflags) JSTR_NOEXC
  * already advanced; returns NOTBOL unless the preceding byte is a newline and
  * JSTR_RE_CF_NEWLINE is set.
  *
+ * @pre str points at the current search position and is non-NULL;
+ *      curr_idx is its byte offset from the haystack base; cflags holds
+ *      JSTR_RE_CF_* bits.
  * @param str const char *str Pointer at the current search position (non-NULL).
  * @param curr_idx size_t curr_idx Byte offset of the current search position.
  * @param cflags int cflags Compilation flags (JSTR_RE_CF_*).
  *
  * @return int 0 if beginning of line, else JSTR_RE_EF_NOTBOL.
+ * @post Returns 0 only when curr_idx > 0, JSTR_RE_CF_NEWLINE is set, and
+ *       *(str - 1) == '\n'; otherwise JSTR_RE_EF_NOTBOL. Nothing is
+ *       written.
+ * @par Side Effects:
+ *   None; reads only the objects named in @param and writes nothing except
+ *   its return value.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the objects named in @param. Callers must serialize concurrent
+ *   mutation of those objects. No allocation, regex calls, or stderr
+ *   output, so it introduces no async-signal-safety restriction of its own.
  *
  * @note Internal helper; `str` must be non-NULL.
  */
@@ -192,13 +219,91 @@ typedef struct jstr_re_ty {
 	int cflags;
 } jstr_re_ty;
 
+#	ifdef JSTR_IMPLEMENTATION
+/**
+ * @brief jstr_internal_re_inplace_scan_guard
+ *
+ * Report whether an in-place regex scan reached the end of its window
+ * and whether the current match ended exactly at that boundary.
+ *
+ * @pre it and matched_at_end are non-NULL and it was initialized by
+ *      jstr_internal_inplace_init.
+ * @param it In-place iterator whose src_e/end/prev_zero fields are read.
+ * @param matched_at_end Non-NULL output receiving the at-end flag.
+ * @return int Non-zero to break the scan loop; zero to continue.
+ * @post *matched_at_end is set to (it->src_e == it->end); no other object
+ *       is modified.
+ * @par Side Effects:
+ *   Writes only *matched_at_end; no allocation, regex calls, or I/O.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns it and matched_at_end. Callers must serialize concurrent access
+ *   to those objects. No allocation, regex calls, or stderr output, so it
+ *   introduces no async-signal-safety restriction of its own.
+ *
+ * @note Internal helper; not part of the public jstr API.
+ */
+static JSTR_ATTR_INLINE int
+jstr_internal_re_inplace_scan_guard(const jstr_internal_inplace_it_ty *it, int *matched_at_end)
+{
+	const int mae = (it->src_e == it->end);
+	*matched_at_end = mae;
+	return mae ? !it->prev_zero : (it->src_e > it->end); /* 1 => break */
+}
+
+/**
+ * @brief jstr_internal_re_inplace_eflags
+ *
+ * Combine caller execution flags with the NOTBOL flag appropriate for
+ * the iterator's current source position.
+ *
+ * @pre it, s, and preg are non-NULL; preg->cflags was set by a successful
+ *      jstr_re_comp; s is the base of the buffer backing it.
+ * @param it In-place iterator whose src_e field supplies the offset.
+ * @param s Base of the haystack buffer.
+ * @param preg Compiled regex whose cflags select newline-aware NOTBOL.
+ * @param eflags Caller-supplied execution flags.
+ * @return int eflags ORed with IS_NOTBOL(s, offset, preg->cflags).
+ * @post No caller-owned object is modified; ownership stays with the
+ *       caller.
+ * @par Side Effects:
+ *   None; reads it, s, and preg->cflags and writes nothing except its
+ *   return value.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns it, s, and preg. Callers must serialize concurrent mutation of
+ *   those objects. No allocation, regex calls, or stderr output, so it
+ *   introduces no async-signal-safety restriction of its own.
+ *
+ * @note Internal helper; not part of the public jstr API.
+ */
+static JSTR_ATTR_INLINE int
+jstr_internal_re_inplace_eflags(const jstr_internal_inplace_it_ty *it, const char *s, const jstr_re_ty *preg, int eflags)
+{
+	return eflags | IS_NOTBOL(s, JSTR_DIFF(it->src_e, s), preg->cflags);
+}
+#	endif
+
 /**
  * @brief jstr_re_free
  *
  * Release resources held by a compiled regex (`regfree`). The object may be
  * reused after recompilation.
  *
+ * @pre preg is non-NULL and points to a regex successfully compiled by
+ *      jstr_re_comp that has not already been freed.
  * @param preg jstr_re_ty *preg Compiled regex (non-NULL).
+ * @post The regex resources owned by preg->reg are released; preg has no
+ *       return value and must not be used for execution until it is
+ *       recompiled.
+ * @par Side Effects:
+ *   Calls regfree on &preg->reg, releasing the resources allocated by
+ *   regcomp; there is no stderr output and no process exit.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg. Callers must serialize concurrent access to a shared preg
+ *   because regfree racing with regexec is unsafe. Not async-signal-safe
+ *   (regfree).
  *
  *
  * @note `preg` must be non-NULL; passing an uninitialized object is undefined.
@@ -222,12 +327,26 @@ jstr_re_free(jstr_re_ty *preg) JSTR_NOEXCEPT
  * Print a POSIX regex error message to stderr using `regerror` and a
  * caller-supplied format string. Returns 0 on success, -1 on I/O failure.
  *
+ * @pre errcode is a POSIX regex error code; preg and fmt are non-NULL;
+ *      args is a valid va_list positioned at the first format argument.
  * @param errcode jstr_re_ret_ty errcode Regex error code.
  * @param preg const jstr_re_ty *preg Compiled regex (non-NULL).
  * @param fmt const char *fmt printf-style format string (non-NULL).
  * @param args va_list args Variadic argument list.
  *
  * @return int 0 on success, -1 on I/O failure.
+ * @post Returns 0 after the formatted message was written to stderr, or
+ *       -1 on I/O failure; no caller-owned object is modified.
+ * @par Side Effects:
+ *   Calls regerror into a 128-byte stack buffer and writes the POSIX
+ *   regex prefix plus the formatted message to stderr with fprintf and
+ *   vfprintf; there is no allocation or process exit. errno may be set
+ *   by stdio or regerror.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg and fmt. Callers should serialize stderr writes so messages
+ *   stay coherent; stdio locks the stream per call but interleaved output
+ *   may still mix. Not async-signal-safe (fprintf/vfprintf/regerror).
  *
  * @note Internal helper; `preg` and `fmt` must be non-NULL.
  */
@@ -254,12 +373,26 @@ jstr_re_verr(jstr_re_ret_ty errcode, const jstr_re_ty *preg, const char *fmt, va
  * Print a POSIX regex error message to stderr. Returns 0 on success, -1 on
  * failure. Does not terminate the process.
  *
+ * @pre preg and fmt are non-NULL; errcode is a POSIX regex error code;
+ *      the variadic arguments match the printf-style fmt.
  * @param errcode jstr_re_ret_ty errcode Regex error code.
  * @param preg const jstr_re_ty *preg Compiled regex (non-NULL).
  * @param fmt const char *R fmt printf-style format string (non-NULL).
  * @param ... Variadic arguments for `fmt`.
  *
  * @return int 0 on success, -1 on I/O failure.
+ * @post Returns 0 when the message was written to stderr, -1 on I/O
+ *       failure; the process is not terminated and no caller-owned
+ *       object is modified.
+ * @par Side Effects:
+ *   Forwards to jstr_re_verr, which calls regerror and writes the
+ *   formatted message to stderr via fprintf/vfprintf. No allocation
+ *   and no process exit; errno may be set by stdio.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg and fmt. Callers should serialize stderr writes so messages
+ *   stay coherent; stdio locks the stream per call but interleaved output
+ *   may still mix. Not async-signal-safe (fprintf/vfprintf/regerror).
  *
  * @note `preg` and `fmt` must be non-NULL.
  */
@@ -287,10 +420,24 @@ jstr_re_err(jstr_re_ret_ty errcode, const jstr_re_ty *R preg, const char *R fmt,
  * Print a POSIX regex error message to stderr and terminate the process with
  * EXIT_FAILURE. Does not return.
  *
+ * @pre preg and fmt are non-NULL; errcode is a POSIX regex error code;
+ *      the variadic arguments match the printf-style fmt.
  * @param errcode jstr_re_ret_ty errcode Regex error code.
  * @param preg const jstr_re_ty *preg Compiled regex (non-NULL).
  * @param fmt const char *R fmt printf-style format string (non-NULL).
  * @param ... Variadic arguments for `fmt`.
+ * @post Does not return: the diagnostic is written to stderr and the
+ *       process exits with EXIT_FAILURE. No caller-owned object is
+ *       otherwise modified.
+ * @par Side Effects:
+ *   Forwards to jstr_re_verr (regerror into a stack buffer plus
+ *   fprintf/vfprintf writes to stderr), then calls exit(EXIT_FAILURE),
+ *   which flushes stdio buffers and terminates the process.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; any thread may call it, but
+ *   it terminates the entire process rather than returning to its caller.
+ *   Callers should serialize stderr writes so messages stay coherent.
+ *   Not async-signal-safe (fprintf/vfprintf/regerror/exit).
  *
  *
  * @note `preg` and `fmt` must be non-NULL.
@@ -320,11 +467,30 @@ jstr_re_errdie(jstr_re_ret_ty errcode, const jstr_re_ty *R preg, const char *R f
  * Under JSTR_PANIC, compilation errors are printed and abort. Returns the
  * regcomp result code (0 on success).
  *
+ * @pre preg and ptn are non-NULL and writable/readable respectively;
+ *      ptn must be NUL-terminated; preg must point to storage that can
+ *      hold a regex_t and must not already hold a live compiled regex.
  * @param preg jstr_re_ty *R preg Destination compiled regex (non-NULL).
  * @param ptn const char *R ptn NUL-terminated pattern string (non-NULL).
  * @param cflags int cflags Compilation flags (JSTR_RE_CF_* / REG_*).
  *
  * @return jstr_re_ret_ty 0 (JSTR_RE_RET_NOERROR) on success, error code otherwise.
+ * @post On success preg->cflags holds cflags and preg->reg holds the
+ *       compiled regex, with return JSTR_RE_RET_NOERROR (0). On failure
+ *       preg->cflags still holds cflags but preg->reg is not compiled
+ *       and must not be executed until a successful recompilation;
+ *       the regcomp error code is returned.
+ * @par Side Effects:
+ *   Writes preg->cflags and preg->reg and calls regcomp, which allocates
+ *   resources owned by preg. Under JSTR_PANIC a failure is printed to
+ *   stderr through jstr_re_errdie and the process exits with
+ *   EXIT_FAILURE; errno may be set by regcomp/malloc.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg and ptn. Callers must serialize concurrent access to a
+ *   shared preg; compiling into a regex_t while another thread executes
+ *   it is unsafe. Not async-signal-safe (regcomp/malloc); the JSTR_PANIC
+ *   error path exits the process.
  *
  * @note `preg` and `ptn` must be non-NULL.
  */
@@ -358,6 +524,10 @@ jstr_re_comp(jstr_re_ty *R preg, const char *R ptn, int cflags) JSTR_NOEXCEPT
  * filling up to `nmatch` entries in `pmatch`. `pmatch` may be NULL when
  * `nmatch` is 0. Returns match/no-match/error code.
  *
+ * @pre preg and s are non-NULL, preg was compiled by a successful
+ *      jstr_re_comp, and s is NUL-terminated. pmatch may be NULL only
+ *      when nmatch == 0; otherwise it must hold nmatch writable
+ *      regmatch_t entries.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s const char *R s NUL-terminated haystack (non-NULL).
  * @param nmatch size_t nmatch Number of regmatch_t slots available.
@@ -365,6 +535,21 @@ jstr_re_comp(jstr_re_ty *R preg, const char *R ptn, int cflags) JSTR_NOEXCEPT
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_ret_ty JSTR_RE_RET_NOERROR on match, JSTR_RE_RET_NOMATCH, or error code.
+ * @post On a match returns JSTR_RE_RET_NOERROR and fills
+ *       pmatch[0..nmatch-1], with pmatch[0] holding the rm_so/rm_eo byte
+ *       offsets of the first match; returns JSTR_RE_RET_NOMATCH or a
+ *       typed error code otherwise. No caller-owned object is modified.
+ * @par Side Effects:
+ *   Calls regexec on &preg->reg; on a match writes pmatch[0..nmatch-1]. No
+ *   allocation or I/O in the normal path; errno may be set by regexec.
+ *   Under JSTR_PANIC an error is printed to stderr through jstr_re_errdie
+ *   and the process exits with EXIT_FAILURE.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg, s, and pmatch named in @param. Callers must serialize
+ *   concurrent regexec calls on a shared preg because regexec on the same
+ *   regex_t is not safe in all libc implementations. Not async-signal-safe
+ *   (regexec); the JSTR_PANIC error path exits the process.
  *
  * @note `preg` and `s` must be non-NULL; `pmatch` must be non-NULL if nmatch > 0.
  */
@@ -396,6 +581,10 @@ jstr_re_exec(const jstr_re_ty *R preg, const char *R s, size_t nmatch, regmatch_
  * Like jstr_re_exec but bounds the match to `sz` bytes using REG_STARTEND
  * (when available). Handles empty haystacks safely.
  *
+ * @pre preg and s are non-NULL and preg was compiled by jstr_re_comp; sz
+ *      is the byte length of the window, and when sz == 0 s must still
+ *      be NUL-terminated per the char * convention. pmatch may be NULL
+ *      only when nmatch == 0.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s const char *R s Buffer (non-NULL, not necessarily NUL-terminated within sz).
  *                   When sz == 0, s must be NUL-terminated (strlen(s) == 0)
@@ -406,6 +595,20 @@ jstr_re_exec(const jstr_re_ty *R preg, const char *R s, size_t nmatch, regmatch_
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_ret_ty JSTR_RE_RET_NOERROR on match, JSTR_RE_RET_NOMATCH, or error code.
+ * @post On a match returns JSTR_RE_RET_NOERROR and writes the match
+ *       offsets into pmatch[0..nout-1], with pmatch[0] holding rm_so/
+ *       rm_eo for the first match; returns JSTR_RE_RET_NOMATCH or a
+ *       typed error code otherwise. No caller-owned object is modified.
+ * @par Side Effects:
+ *   Calls regexec on &preg->reg, using a local REG_STARTEND window in
+ *   pmatch[0] when available; writes pmatch[0..nout-1] on a match. No
+ *   allocation or I/O; errno may be set by regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg, s, and pmatch named in @param. Callers must serialize
+ *   concurrent regexec calls on a shared preg because regexec on the same
+ *   regex_t is not safe in all libc implementations. Not async-signal-safe
+ *   (regexec).
  *
  * @note `preg` and `s` must be non-NULL.
  */
@@ -451,11 +654,26 @@ jstr_re_exec_len(const jstr_re_ty *R preg, const char *R s, size_t sz, size_t nm
  * Check whether the entire (or anchored) pattern matches string `s`.
  * Returns regexec result code.
  *
+ * @pre preg and s are non-NULL, s is NUL-terminated, and preg was
+ *      compiled by a successful jstr_re_comp.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s const char *R s NUL-terminated haystack (non-NULL).
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_ret_ty JSTR_RE_RET_NOERROR on match, JSTR_RE_RET_NOMATCH, or error code.
+ * @post On a match returns JSTR_RE_RET_NOERROR and no match slots are
+ *       requested, so no pmatch output is written; returns
+ *       JSTR_RE_RET_NOMATCH or a typed error code otherwise.
+ *       No caller-owned object is modified.
+ * @par Side Effects:
+ *   Calls regexec only through jstr_re_exec with no match slots requested.
+ *   No allocation or I/O; errno may be set by regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg, s, and pmatch named in @param. Callers must serialize
+ *   concurrent regexec calls on a shared preg because regexec on the same
+ *   regex_t is not safe in all libc implementations. Not async-signal-safe
+ *   (regexec).
  *
  * @note `preg` and `s` must be non-NULL.
  */
@@ -476,12 +694,27 @@ jstr_re_match(const jstr_re_ty *R preg, const char *R s, int eflags) JSTR_NOEXCE
  * Search for the first match of the pattern in NUL-terminated string `s`,
  * storing the match offset in `pmatch`. Returns regexec result code.
  *
+ * @pre preg, s, and pmatch are non-NULL; s is NUL-terminated and preg was
+ *      compiled by a successful jstr_re_comp.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s const char *R s NUL-terminated haystack (non-NULL).
  * @param pmatch regmatch_t *R pmatch Match result (non-NULL).
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_ret_ty JSTR_RE_RET_NOERROR on match, JSTR_RE_RET_NOMATCH, or error code.
+ * @post On a match returns JSTR_RE_RET_NOERROR and pmatch[0] holds the
+ *       rm_so/rm_eo byte offsets of the first match; returns
+ *       JSTR_RE_RET_NOMATCH or a typed error code otherwise. No
+ *       caller-owned object is modified.
+ * @par Side Effects:
+ *   Calls regexec only through jstr_re_exec; writes pmatch on a successful
+ *   match. No allocation or I/O; errno may be set by regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg, s, and pmatch named in @param. Callers must serialize
+ *   concurrent regexec calls on a shared preg because regexec on the same
+ *   regex_t is not safe in all libc implementations. Not async-signal-safe
+ *   (regexec).
  *
  * @note `preg`, `s`, and `pmatch` must be non-NULL.
  */
@@ -502,6 +735,9 @@ jstr_re_search(const jstr_re_ty *R preg, const char *R s, regmatch_t *R pmatch, 
  * Search for the first match within the first `sz` bytes of `s`, storing the
  * match offset in `pmatch`.
  *
+ * @pre preg, s, and pmatch are non-NULL; sz is the number of bytes to
+ *      search and s is NUL-terminated when sz == 0; preg was compiled by
+ *      a successful jstr_re_comp.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s const char *R s Buffer (non-NULL).
  * @param sz size_t sz Length in bytes of `s`.
@@ -509,6 +745,19 @@ jstr_re_search(const jstr_re_ty *R preg, const char *R s, regmatch_t *R pmatch, 
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_ret_ty JSTR_RE_RET_NOERROR on match, JSTR_RE_RET_NOMATCH, or error code.
+ * @post On a match returns JSTR_RE_RET_NOERROR and pmatch[0] holds the
+ *       rm_so/rm_eo byte offsets of the first match; returns
+ *       JSTR_RE_RET_NOMATCH or a typed error code otherwise. No
+ *       caller-owned object is modified.
+ * @par Side Effects:
+ *   Calls regexec only through jstr_re_exec_len; writes pmatch on a
+ *   successful match. No allocation or I/O; errno may be set by regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg, s, and pmatch named in @param. Callers must serialize
+ *   concurrent regexec calls on a shared preg because regexec on the same
+ *   regex_t is not safe in all libc implementations. Not async-signal-safe
+ *   (regexec).
  *
  * @note `preg`, `s`, and `pmatch` must be non-NULL.
  */
@@ -528,12 +777,28 @@ jstr_re_search_len(const jstr_re_ty *R preg, const char *R s, size_t sz, regmatc
  *
  * Check whether the pattern matches the first `sz` bytes of `s`.
  *
+ * @pre preg and s are non-NULL; sz is the number of bytes to match and s
+ *      is NUL-terminated when sz == 0; preg was compiled by a successful
+ *      jstr_re_comp.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s const char *R s Buffer (non-NULL).
  * @param sz size_t sz Length in bytes of `s`.
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_ret_ty JSTR_RE_RET_NOERROR on match, JSTR_RE_RET_NOMATCH, or error code.
+ * @post On a match returns JSTR_RE_RET_NOERROR with the offsets held in a
+ *       local regmatch_t passed to jstr_re_exec_len, so no caller-visible
+ *       match output is written; otherwise returns JSTR_RE_RET_NOMATCH
+ *       or a typed error code. No caller-owned object is modified.
+ * @par Side Effects:
+ *   Calls regexec only through jstr_re_exec_len with a local regmatch_t
+ *   window. No allocation or caller-visible match output; no I/O.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns preg, s, and pmatch named in @param. Callers must serialize
+ *   concurrent regexec calls on a shared preg because regexec on the same
+ *   regex_t is not safe in all libc implementations. Not async-signal-safe
+ *   (regexec).
  *
  * @note `preg` and `s` must be non-NULL.
  */
@@ -557,6 +822,12 @@ jstr_re_match_len(const jstr_re_ty *R preg, const char *R s, size_t sz, int efla
  * if removed, 0 if no match, negative error code on failure. Do not use
  * anchored patterns (`^`/`$`); use jstr_re_rm_exec instead.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz and *cap > *sz (asserted on the delegation path);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      start_idx <= *sz, with start_idx == *sz allowed only when *sz ==
+ *      0; do not use anchored patterns (^/$) because matching starts at
+ *      *s + start_idx. *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -565,6 +836,24 @@ jstr_re_match_len(const jstr_re_ty *R preg, const char *R s, size_t sz, int efla
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_off_ty 1 if removed, 0 if no match, negative on error.
+ * @post On a match returns 1 and *sz is reduced by the matched byte count;
+ *       on no match returns 0 and leaves *s, *sz, and *cap unchanged. On
+ *       error returns a negative code; *s, *sz and *cap may already reflect
+ *       reallocation and partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_search_len and removes the matched range
+ *   with jstr_rmat_len_p (an in-place jstr_strmove_len shift that updates
+ *   *sz); *cap is read but not changed. Under JSTR_PANIC an error is
+ *   printed to stderr via jstr_re_err and the process exits; errno may be
+ *   set by regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL; assumes `*cap > *sz`.
  *       `start_idx` must be <= `*sz` (with empty-string exception).
@@ -599,6 +888,11 @@ jstr_re_rm_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size_
  * Remove the first regex match from the entire string. Equivalent to
  * jstr_re_rm_from_exec with start_idx = 0.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz and *cap > *sz (asserted on the delegation path);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      Matching starts at offset 0, so anchored patterns are unsupported.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -606,6 +900,25 @@ jstr_re_rm_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size_
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_off_ty 1 if removed, 0 if no match, negative on error.
+ * @post On a match returns 1 and *sz is reduced by the matched byte count;
+ *       on no match returns 0 and leaves *s, *sz, and *cap unchanged. On
+ *       error returns a negative code; *s, *sz and *cap may already reflect
+ *       reallocation and partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_rm_from_exec, which delegates to
+ *   jstr_re_search_len, and removes the matched range
+ *   with jstr_rmat_len_p (an in-place jstr_strmove_len shift that updates
+ *   *sz); *cap is read but not changed. Under JSTR_PANIC an error is
+ *   printed to stderr via jstr_re_err and the process exits; errno may be
+ *   set by regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -627,6 +940,13 @@ jstr_re_rm_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size_t *R 
  * string, updating `*sz`. Returns number removed, negative on error. Do not use
  * anchored patterns.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz and *cap > *sz (asserted on the delegation path);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      start_idx <= *sz, with start_idx == *sz allowed only when *sz ==
+ *      0; n == 0 returns 0 without touching the outputs. Do not use
+ *      anchored patterns (^/$) because matching starts at start_idx.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -636,6 +956,27 @@ jstr_re_rm_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size_t *R 
  * @param n size_t n Maximum number of matches to remove (0 returns 0).
  *
  * @return jstr_re_off_ty Number of matches removed (0 if none), or negative on error.
+ * @post On success returns the number of matches removed (0 if none) and
+ *       *sz holds the final length; *s may have been reallocated and *cap
+ *       updated. On error returns a negative code; *s, *sz and *cap may already
+ *       reflect reallocation and partial in-place edits; there is no
+ *       rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_search_len (or jstr_re_rm_from_exec when
+ *   n == 1) and removes matches with the in-place iterator
+ *   (jstr_internal_inplace_init/stage/commit_manual/finalize), performing
+ *   in-place jstr_strmove_len/jstr_mempmove shifts and updating *sz and
+ *   *cap; jstr_reserve may reallocate *s. Under JSTR_PANIC an error is
+ *   printed to stderr via jstr_re_err and the process exits; errno may be
+ *   set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL; `n == 0` returns 0.
  */
@@ -657,20 +998,12 @@ jstr_re_rmn_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size
 	if (n == 1)
 		return jstr_re_rm_from_exec(preg, s, sz, cap, start_idx, eflags);
 	for (;;) {
-		/* Explicit SCAN state: boundary and NOTBOL guards. */
-		it.state = JSTR_INPLACE_SCAN;
-		const int matched_at_end = (it.src_e == it.end);
-		if (matched_at_end) {
-			if (!it.prev_zero)
-				break;
-		} else if (it.src_e > it.end) {
-			break;
-		}
-		const int eflags_curr = eflags | IS_NOTBOL(*s, JSTR_DIFF(it.src_e, *s), preg->cflags);
+		int matched_at_end;
+		if (jstr_internal_re_inplace_scan_guard(&it, &matched_at_end)) break;
+		const int eflags_curr = jstr_internal_re_inplace_eflags(&it, *s, preg, eflags);
 		const int ret = jstr_re_search_len(preg, it.src_e, JSTR_DIFF(it.end, it.src_e), &rm, eflags_curr);
 		if (jstr_likely(ret == JSTR_RE_RET_NOERROR)) {
 			const size_t find_len = (size_t)(rm.rm_eo - rm.rm_so);
-			/* Explicit COMMIT state. */
 			jstr_internal_inplace_stage(&it, it.src_e + rm.rm_so, find_len);
 			jstr_internal_inplace_commit_manual(&it, 0);
 			--it.n;
@@ -698,6 +1031,12 @@ jstr_re_rmn_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size
  * Remove up to `n` regex matches from the entire string. Equivalent to
  * jstr_re_rmn_from_exec with start_idx = 0.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz and *cap > *sz (asserted on the delegation path);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      n == 0 returns 0 without touching the outputs; matching starts
+ *      at offset 0, so anchored patterns are unsupported. *s may be
+ *      reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -706,6 +1045,27 @@ jstr_re_rmn_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size
  * @param n size_t n Maximum number of matches to remove.
  *
  * @return jstr_re_off_ty Number of matches removed (0 if none), or negative on error.
+ * @post On success returns the number of matches removed (0 if none) and
+ *       *sz holds the final length; *s may have been reallocated and *cap
+ *       updated. On error returns a negative code; *s, *sz and *cap may already
+ *       reflect reallocation and partial in-place edits; there is no
+ *       rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_search_len (or jstr_re_rmn_from_exec when
+ *   n == 1) and removes matches with the in-place iterator
+ *   (jstr_internal_inplace_init/stage/commit_manual/finalize), performing
+ *   in-place jstr_strmove_len/jstr_mempmove shifts and updating *sz and
+ *   *cap; jstr_reserve may reallocate *s. Under JSTR_PANIC an error is
+ *   printed to stderr via jstr_re_err and the process exits; errno may be
+ *   set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -726,6 +1086,11 @@ jstr_re_rmn_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size_t *R
  * Remove all regex matches from the entire string. Equivalent to
  * jstr_re_rmn_exec with n = SIZE_MAX.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz and *cap > *sz (asserted on the delegation path);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      The removal limit is SIZE_MAX and matching starts at offset 0,
+ *      so anchored patterns are unsupported. *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -733,6 +1098,27 @@ jstr_re_rmn_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size_t *R
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_off_ty Number of matches removed (0 if none), or negative on error.
+ * @post On success returns the number of matches removed (0 if none) and
+ *       *sz holds the final length; *s may have been reallocated and *cap
+ *       updated. On error returns a negative code; *s, *sz and *cap may already
+ *       reflect reallocation and partial in-place edits; there is no
+ *       rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_search_len (or jstr_re_rmn_from_exec when
+ *   n == 1) and removes matches with the in-place iterator
+ *   (jstr_internal_inplace_init/stage/commit_manual/finalize), performing
+ *   in-place jstr_strmove_len/jstr_mempmove shifts and updating *sz and
+ *   *cap; jstr_reserve may reallocate *s. Under JSTR_PANIC an error is
+ *   printed to stderr via jstr_re_err and the process exits; errno may be
+ *   set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -753,6 +1139,13 @@ jstr_re_rmall_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size_t 
  * Remove all regex matches starting at `start_idx`. Equivalent to
  * jstr_re_rmn_from_exec with n = SIZE_MAX.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz and *cap > *sz (asserted on the delegation path);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      start_idx <= *sz, with start_idx == *sz allowed only when *sz ==
+ *      0. The removal limit is SIZE_MAX and matching starts at
+ *      start_idx, so anchored patterns are unsupported. *s may be
+ *      reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -761,6 +1154,27 @@ jstr_re_rmall_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size_t 
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_off_ty Number of matches removed (0 if none), or negative on error.
+ * @post On success returns the number of matches removed (0 if none) and
+ *       *sz holds the final length; *s may have been reallocated and *cap
+ *       updated. On error returns a negative code; *s, *sz and *cap may already
+ *       reflect reallocation and partial in-place edits; there is no
+ *       rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_search_len (or jstr_re_rmn_from_exec when
+ *   n == 1) and removes matches with the in-place iterator
+ *   (jstr_internal_inplace_init/stage/commit_manual/finalize), performing
+ *   in-place jstr_strmove_len/jstr_mempmove shifts and updating *sz and
+ *   *cap; jstr_reserve may reallocate *s. Under JSTR_PANIC an error is
+ *   printed to stderr via jstr_re_err and the process exits; errno may be
+ *   set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -782,6 +1196,12 @@ jstr_re_rmall_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, si
  * `rplc_len`, updating `*s`/`*sz`/`*cap`. Returns 1 if replaced, 0 if no
  * match, negative on error. Do not use anchored patterns.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      start_idx <= *sz, with start_idx == *sz allowed only when *sz == 0;
+ *      do not use anchored patterns (^/$) because matching starts at
+ *      start_idx. *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -792,6 +1212,24 @@ jstr_re_rmall_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, si
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_off_ty 1 if replaced, 0 if no match, negative on error.
+ * @post On a match returns 1 and *s, *sz and *cap describe the replaced string;
+ *       on no match returns 0 with those outputs unchanged. On failure
+ *       returns a negative code; *s, *sz and *cap may already reflect
+ *       reallocation and partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_search_len and jstr_rplcat_len, which may
+ *   reallocate *s via jstr_reserve (updating *sz and *cap), shift trailing
+ *   bytes with jstr_strmove_len, and copy rplc with jstr_mempcpy.
+ *   Under JSTR_PANIC an error is printed to stderr and the process exits;
+ *   errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -824,6 +1262,11 @@ jstr_re_rplc_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz,
  * Replace the first regex match in the entire string with `rplc`. Equivalent
  * to jstr_re_rplc_len_from_exec with start_idx = 0.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      Matching starts at offset 0, so anchored patterns are unsupported.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -833,6 +1276,25 @@ jstr_re_rplc_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz,
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_off_ty 1 if replaced, 0 if no match, negative on error.
+ * @post On a match returns 1 and *s, *sz and *cap describe the replaced string;
+ *       on no match returns 0 with those outputs unchanged. On failure
+ *       returns a negative code; *s, *sz and *cap may already reflect
+ *       reallocation and partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_rplc_len_from_exec (which delegates to
+ *   jstr_re_search_len) and jstr_rplcat_len, which may
+ *   reallocate *s via jstr_reserve (updating *sz and *cap), shift trailing
+ *   bytes with jstr_strmove_len, and copy rplc with jstr_mempcpy.
+ *   Under JSTR_PANIC an error is printed to stderr and the process exits;
+ *   errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -852,12 +1314,70 @@ jstr_re_rplc_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size
 #	define NMATCH       nmatch
 
 /**
+ * @brief jstr_internal_re_rplcbackrefdigit
+ *
+ * Classify a backreference candidate at `p` (a lone backslash). A valid
+ * `\0`..`\9` reference yields its digit value; a trailing lone backslash
+ * yields -1, and a literal pair (non-digit or invalid/out-of-range group)
+ * yields -2.
+ *
+ * @pre p and end are non-NULL with p <= end delimiting the replacement
+ *      template; rm may be NULL to skip group range checks, otherwise
+ *      it holds at least nmatch regmatch_t entries.
+ * @param p const unsigned char *R p Pointer at the backslash.
+ * @param end const unsigned char *R end End of the replacement template.
+ * @param rm const regmatch_t *R rm Match groups, or NULL to skip range checks.
+ * @param nmatch size_t nmatch Number of available match groups.
+ *
+ * @return int Digit value (>= 0), -1 trailing backslash, -2 literal pair.
+ * @post Returns a digit 0..9 for a valid \0..\9 reference, -1 for a
+ *       trailing lone backslash, and -2 for a literal pair or a group
+ *       outside rm[0..nmatch-1]; nothing is written.
+ * @par Side Effects:
+ *   None; reads only the objects named in @param and writes nothing except
+ *   its return value.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the objects named in @param. Callers must serialize concurrent
+ *   mutation of those objects. No allocation, regex calls, or stderr
+ *   output, so it introduces no async-signal-safety restriction of its own.
+ *
+ * @note Internal helper; `p` and `end` must be non-NULL.
+ */
+JSTR_FUNC
+int
+jstr_internal_re_rplcbackrefdigit(const unsigned char *R p, const unsigned char *R end, const regmatch_t *R rm, size_t nmatch) JSTR_NOEXCEPT
+#	ifdef JSTR_IMPLEMENTATION
+{
+	/* >=0 : valid backref digit; -1 : trailing lone backslash; -2 : literal pair */
+	if (jstr_unlikely(JSTR_DIFF(end, p) < 2))
+		return -1;
+	int c = *(p + 1);
+	if (jstr_unlikely(!jstr_isdigit(c)))
+		return -2;
+	c -= '0';
+	if (rm != NULL) {
+		if (jstr_unlikely((size_t)c >= nmatch || rm[c].rm_so < 0))
+			return -2;
+		JSTR_ASSERT_DEBUG((size_t)c < nmatch, "Using a backref higher than nmatch.");
+	}
+	return c;
+}
+#	else
+;
+#	endif
+
+/**
  * @brief jstr_internal_re_rplcbackrefstrlen
  *
  * Compute the resulting length after expanding backreferences (`\0`..`\9`)
  * in a replacement template of length `rplc_len`. Returns `(size_t)-1` on a
  * trailing lone backslash.
  *
+ * @pre rm is non-NULL with at least nmatch valid regmatch_t entries;
+ *      rplc and rplc_e are non-NULL with rplc <= rplc_e delimiting the
+ *      template; rplc_len is the template byte length; nmatch covers
+ *      every backreference digit used.
  * @param rm const regmatch_t *R rm Match groups (non-NULL).
  * @param rplc const unsigned char *rplc Replacement template start (non-NULL).
  * @param rplc_e const unsigned char *rplc_e Replacement template end (non-NULL).
@@ -865,6 +1385,17 @@ jstr_re_rplc_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size
  * @param nmatch size_t nmatch Number of match groups available.
  *
  * @return size_t Expanded length, or (size_t)-1 on error.
+ * @post Returns the expanded byte length after \0..\9 expansion, or
+ *       (size_t)-1 for a trailing lone backslash; no output object is
+ *       modified.
+ * @par Side Effects:
+ *   None; scans the template with memchr and reads rm[], writing nothing
+ *   except its return value.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the objects named in @param. Callers must serialize concurrent
+ *   mutation of those objects. No allocation, regex calls, or stderr
+ *   output, so it introduces no async-signal-safety restriction of its own.
  *
  * @note Internal helper; pointers must be non-NULL.
  */
@@ -873,21 +1404,12 @@ size_t
 jstr_internal_re_rplcbackrefstrlen(const regmatch_t *R rm, const unsigned char *rplc, const unsigned char *rplc_e, size_t rplc_len NMATCH_PARAM) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
-	int c;
 	for (; (rplc = (unsigned char *)memchr(rplc, '\\', JSTR_DIFF(rplc_e, rplc))); rplc += 2) {
-		/* Trailing backslash error. */
-		if (jstr_unlikely(rplc == rplc_e - 1))
+		const int d = jstr_internal_re_rplcbackrefdigit(rplc, rplc_e, rm, nmatch);
+		if (jstr_unlikely(d == -1))
 			return (size_t)-1;
-		c = *(rplc + 1);
-		if (jstr_likely(jstr_isdigit(c))) {
-			c -= '0';
-			/* Invalid reference (out of nmatch range or group did not
-			 * participate): the pair stays a literal 2-byte "\d". */
-			if (jstr_unlikely((size_t)c >= nmatch || rm[c].rm_so < 0))
-				continue;
-			JSTR_ASSERT_DEBUG((size_t)c < nmatch, "Using a backref higher than nmatch.");
-			rplc_len += (size_t)(rm[c].rm_eo - rm[c].rm_so - 2);
-		}
+		if (d >= 0)
+			rplc_len += (size_t)(rm[d].rm_eo - rm[d].rm_so - 2);
 	}
 	return rplc_len;
 }
@@ -901,10 +1423,23 @@ jstr_internal_re_rplcbackrefstrlen(const regmatch_t *R rm, const unsigned char *
  * Return a pointer to the first backreference (`\digit`) in `backref`, or
  * NULL if none or length < 2.
  *
+ * @pre backref is non-NULL and backref_len is the byte length of the
+ *      template starting at backref.
  * @param backref const char *backref Replacement template (non-NULL).
  * @param backref_len size_t backref_len Template length in bytes.
  *
  * @return char * Pointer to first backref, or NULL.
+ * @post Returns a pointer to the first \digit backreference in the
+ *       template, or NULL when none exists or backref_len < 2; nothing
+ *       is written.
+ * @par Side Effects:
+ *   None; reads only the objects named in @param and writes nothing except
+ *   its return value.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the objects named in @param. Callers must serialize concurrent
+ *   mutation of those objects. No allocation, regex calls, or stderr
+ *   output, so it introduces no async-signal-safety restriction of its own.
  *
  * @note `backref` must be non-NULL.
  */
@@ -920,7 +1455,7 @@ jstr_internal_re_rplcbackreffirst(const char *backref, size_t backref_len) JSTR_
 		const char *p = (const char *)memchr(backref, '\\', (size_t)(end - 1 - backref));
 		if (p == NULL)
 			return NULL;
-		if (jstr_isdigit(*(p + 1)))
+		if (jstr_internal_re_rplcbackrefdigit((const unsigned char *)p, (const unsigned char *)end, NULL, 0) >= 0)
 			return (char *)p;
 		backref = p + 2;
 	}
@@ -935,10 +1470,22 @@ jstr_internal_re_rplcbackreffirst(const char *backref, size_t backref_len) JSTR_
  *
  * Return a pointer just past the last backreference in `backref`, or NULL.
  *
+ * @pre backref is non-NULL and backref_len is the byte length of the
+ *      template starting at backref.
  * @param backref const unsigned char *backref Replacement template (non-NULL).
  * @param backref_len size_t backref_len Template length in bytes.
  *
  * @return char * Pointer past last backref, or NULL.
+ * @post Returns a pointer just past the last fully contained \digit
+ *       backreference, or NULL when none exists; nothing is written.
+ * @par Side Effects:
+ *   None; reads only the objects named in @param and writes nothing except
+ *   its return value.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the objects named in @param. Callers must serialize concurrent
+ *   mutation of those objects. No allocation, regex calls, or stderr
+ *   output, so it introduces no async-signal-safety restriction of its own.
  *
  * @note `backref` must be non-NULL.
  */
@@ -959,7 +1506,7 @@ jstr_internal_re_rplcbackreflast(const unsigned char *backref, size_t backref_le
 				break;
 			/* Only a '\digit' pair fully inside the buffer counts;
 			 * never peek at *(p + 1) when p is the last byte. */
-			if ((size_t)JSTR_DIFF(e, p) >= 2 && jstr_isdigit(*(p + 1)))
+			if (jstr_internal_re_rplcbackrefdigit(p, e, NULL, 0) >= 0)
 				return (char *)p + 2;
 			e = p;
 		}
@@ -976,12 +1523,27 @@ jstr_internal_re_rplcbackreflast(const unsigned char *backref, size_t backref_le
  * Copy the replacement template into `mtc_dst`, expanding backreferences from
  * `rm` against source `mtc_src`. Does not NUL-terminate.
  *
+ * @pre rm is non-NULL with at least nmatch valid regmatch_t entries;
+ *      mtc_src is the base of the source string; mtc_dst is writable and
+ *      has room for the expanded length; rplc and rplc_e delimit the
+ *      template; nmatch covers every backreference digit used.
  * @param rm const regmatch_t *R rm Match groups (non-NULL).
  * @param mtc_src unsigned char *mtc_src Source string base (non-NULL).
  * @param mtc_dst unsigned char *R mtc_dst Destination buffer (non-NULL, sufficient space).
  * @param rplc const unsigned char *R rplc Replacement template start (non-NULL).
  * @param rplc_e const unsigned char *rplc_e Replacement template end (non-NULL).
  * @param nmatch size_t nmatch Number of match groups available.
+ * @post mtc_dst receives the expanded replacement bytes with no NUL
+ *       terminator; the function returns void and writes no other
+ *       object.
+ * @par Side Effects:
+ *   Writes only into the caller-provided mtc_dst using jstr_mempcpy,
+ *   jstr_mempmove, and memcpy; no allocation, regex calls, or I/O.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the objects named in @param. Callers must serialize concurrent
+ *   mutation of those objects. No allocation, regex calls, or stderr
+ *   output, so it introduces no async-signal-safety restriction of its own.
  *
  *
  * @note Internal helper; all pointers must be non-NULL.
@@ -991,7 +1553,6 @@ void
 jstr_internal_re_rplcbackrefcpy(const regmatch_t *R rm, const unsigned char *mtc_src, unsigned char *R mtc_dst, const unsigned char *R rplc, const unsigned char *rplc_e NMATCH_PARAM) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
-	int c;
 	const unsigned char *rplc_o = rplc;
 	for (;; rplc += 2) {
 		rplc_o = rplc;
@@ -999,29 +1560,18 @@ jstr_internal_re_rplcbackrefcpy(const regmatch_t *R rm, const unsigned char *mtc
 		if (jstr_nullchk(rplc))
 			break;
 		mtc_dst = (unsigned char *)jstr_mempcpy(mtc_dst, rplc_o, JSTR_DIFF(rplc, rplc_o));
-		/* Trailing lone backslash: emit it literally. */
-		if (jstr_unlikely(rplc == rplc_e - 1)) {
+		const int d = jstr_internal_re_rplcbackrefdigit(rplc, rplc_e, rm, nmatch);
+		if (jstr_unlikely(d == -1)) {
+			/* Trailing lone backslash: emit it literally. */
 			*mtc_dst++ = '\\';
 			rplc_o = rplc_e;
 			break;
 		}
-		c = *(rplc + 1);
-		if (jstr_likely(jstr_isdigit(c))) {
-			c -= '0';
-			/* Invalid reference (out of nmatch range or group did not
-			 * participate): emit the pair literally. Must match the
-			 * length accounting in rplcbackrefstrlen above. */
-			if (jstr_unlikely((size_t)c >= nmatch || rm[c].rm_so < 0)) {
-				*mtc_dst++ = '\\';
-				*mtc_dst++ = (unsigned char)c + '0';
-				rplc_o = rplc;
-				continue;
-			}
-			mtc_dst = (unsigned char *)jstr_mempmove(mtc_dst, mtc_src + rm[c].rm_so, (size_t)(rm[c].rm_eo - rm[c].rm_so));
+		if (d >= 0) {
+			mtc_dst = (unsigned char *)jstr_mempmove(mtc_dst, mtc_src + rm[d].rm_so, (size_t)(rm[d].rm_eo - rm[d].rm_so));
 		} else {
-			*mtc_dst = '\\';
-			*(mtc_dst + 1) = c;
-			mtc_dst += 2;
+			*mtc_dst++ = '\\';
+			*mtc_dst++ = *(rplc + 1);
 		}
 	}
 	memcpy(mtc_dst, rplc_o, JSTR_DIFF(rplc_e, rplc_o));
@@ -1037,6 +1587,13 @@ jstr_internal_re_rplcbackrefcpy(const regmatch_t *R rm, const unsigned char *mtc
  * backreference expansion. `backref` enables `\digit` expansion. Returns
  * number replaced, negative on error. Do not use anchored patterns.
  *
+ * @pre preg, s, sz, and cap are non-NULL and *s is NUL-terminated with
+ *      strlen(*s) == *sz; n == 0 returns 0 immediately; rplc_len == 0
+ *      delegates to jstr_re_rmn_from_exec; start_idx <= *sz, with
+ *      start_idx == *sz only when *sz == 0; nmatch is clamped to
+ *      JSTR_RE_NMATCH_MAX (10); when backref is set, nmatch covers every
+ *      \digit used; anchored patterns are unsupported; *s may be
+ *      reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1050,6 +1607,27 @@ jstr_internal_re_rplcbackrefcpy(const regmatch_t *R rm, const unsigned char *mtc
  * @param backref int backref Enable backreference expansion.
  *
  * @return jstr_re_off_ty Number of matches replaced (0 if none), or negative on error.
+ * @post On success returns the number of replacements (0 if none) and
+ *       *s, *sz and *cap describe the final buffer. On failure returns a
+ *       negative code; *s, *sz and *cap may already reflect reallocation,
+ *       the memmove to the scratch region, and partial in-place edits;
+ *       there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note Internal helper; `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1103,15 +1681,9 @@ check:
 	it.src_e = *s + start_idx;
 	it.end = *s + *sz;
 	for (;;) {
-		it.state = JSTR_INPLACE_SCAN;
-		const int matched_at_end = (it.src_e == it.end);
-		if (matched_at_end) {
-			if (!it.prev_zero)
-				break;
-		} else if (it.src_e > it.end) {
-			break;
-		}
-		const int eflags_curr = eflags | IS_NOTBOL(*s, JSTR_DIFF(it.src_e, *s), preg->cflags);
+		int matched_at_end;
+		if (jstr_internal_re_inplace_scan_guard(&it, &matched_at_end)) break;
+		const int eflags_curr = jstr_internal_re_inplace_eflags(&it, *s, preg, eflags);
 		int ret = jstr_re_exec_len(preg, it.src_e, JSTR_DIFF(it.end, it.src_e), nmatch, rm, eflags_curr);
 		if (jstr_likely(ret == JSTR_RE_RET_NOERROR)) {
 			const size_t find_len = (size_t)(rm[0].rm_eo - rm[0].rm_so);
@@ -1125,7 +1697,6 @@ check:
 			} else {
 				emit_len = rplc_len;
 			}
-			it.state = JSTR_INPLACE_GROW;
 			size_t need = JSTR_DIFF(it.dst, *s) + JSTR_DIFF(it.end, it.src) + 2;
 			if (emit_len > find_len)
 				need += emit_len - find_len;
@@ -1138,14 +1709,10 @@ check:
 					JSTR_RE_RETURN_ERR(ret, preg);
 				}
 				*sz = saved_sz;
-				it.src = *s + JSTR_DIFF(it.src, old_base);
-				it.src_e = *s + JSTR_DIFF(it.src_e, old_base);
-				it.dst = *s + JSTR_DIFF(it.dst, old_base);
-				dst_s = *s + JSTR_DIFF(dst_s, old_base);
-				it.dst_base = dst_s;
-				it.end = *s + JSTR_DIFF(it.end, old_base);
+				it.base = *s;
+				jstr_internal_inplace_rebase(&it, old_base);
+				dst_s = it.dst_base;
 			}
-			it.state = JSTR_INPLACE_COMMIT;
 			jstr_internal_inplace_stage(&it, it.src_e + rm[0].rm_so, find_len);
 			const size_t prefix = it.prefix_len;
 			if (prefix)
@@ -1188,6 +1755,14 @@ check:
  * Replace up to `n` regex matches starting at `start_idx` with `rplc`
  * (literal, no backreferences). Returns number replaced, negative on error.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      n == 0 returns 0 and rplc_len == 0 delegates to removal.
+ *      start_idx <= *sz, with start_idx == *sz allowed only when *sz == 0;
+ *      do not use anchored patterns (^/$) because matching starts at
+ *      start_idx.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1199,6 +1774,26 @@ check:
  * @param n size_t n Maximum replacements.
  *
  * @return jstr_re_off_ty Number of matches replaced (0 if none), or negative on error.
+ * @post On success returns the number of matches replaced (0 if none) and
+ *       *s, *sz and *cap describe the final buffer. On failure returns a
+ *       negative code; *s, *sz and *cap may already reflect reallocation and
+ *       partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1219,6 +1814,12 @@ jstr_re_rplcn_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz
  * Replace up to `n` regex matches in the entire string with `rplc`
  * (literal). Equivalent to jstr_re_rplcn_len_from_exec with start_idx = 0.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      n == 0 returns 0 and rplc_len == 0 delegates to removal;
+ *      matching starts at offset 0, so anchored patterns are unsupported.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1229,6 +1830,26 @@ jstr_re_rplcn_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz
  * @param n size_t n Maximum replacements.
  *
  * @return jstr_re_off_ty Number of matches replaced (0 if none), or negative on error.
+ * @post On success returns the number of matches replaced (0 if none) and
+ *       *s, *sz and *cap describe the final buffer. On failure returns a
+ *       negative code; *s, *sz and *cap may already reflect reallocation and
+ *       partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1249,6 +1870,14 @@ jstr_re_rplcn_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, siz
  * Replace all regex matches starting at `start_idx` with `rplc` (literal).
  * Equivalent to jstr_re_rplcn_len_from_exec with n = SIZE_MAX.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      The replacement limit is SIZE_MAX.
+ *      start_idx <= *sz, with start_idx == *sz allowed only when *sz == 0;
+ *      do not use anchored patterns (^/$) because matching starts at
+ *      start_idx.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1259,6 +1888,26 @@ jstr_re_rplcn_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, siz
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_off_ty Number of matches replaced (0 if none), or negative on error.
+ * @post On success returns the number of matches replaced (0 if none) and
+ *       *s, *sz and *cap describe the final buffer. On failure returns a
+ *       negative code; *s, *sz and *cap may already reflect reallocation and
+ *       partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1279,6 +1928,11 @@ jstr_re_rplcall_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R 
  * Replace all regex matches in the entire string with `rplc` (literal).
  * Equivalent to jstr_re_rplcn_len_exec with n = SIZE_MAX.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      The replacement limit is SIZE_MAX and matching starts at offset
+ *      0, so anchored patterns are unsupported. *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1288,6 +1942,26 @@ jstr_re_rplcall_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R 
  * @param eflags int eflags Execution flags (JSTR_RE_EF_*).
  *
  * @return jstr_re_off_ty Number of matches replaced (0 if none), or negative on error.
+ * @post On success returns the number of matches replaced (0 if none) and
+ *       *s, *sz and *cap describe the final buffer. On failure returns a
+ *       negative code; *s, *sz and *cap may already reflect reallocation and
+ *       partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1309,6 +1983,16 @@ jstr_re_rplcall_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, s
  * expanding backreferences (`\digit`) using `nmatch` groups. Returns number
  * replaced, negative on error.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      n == 0 returns 0 and rplc_len == 0 delegates to removal.
+ *      start_idx <= *sz, with start_idx == *sz allowed only when *sz == 0;
+ *      do not use anchored patterns (^/$) because matching starts at
+ *      start_idx.
+ *      nmatch is clamped to JSTR_RE_NMATCH_MAX (10) and must cover every
+ *      \digit used in rplc.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1323,6 +2007,26 @@ jstr_re_rplcall_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, s
  * @param n size_t n Maximum replacements.
  *
  * @return jstr_re_off_ty Number of matches replaced (0 if none), or negative on error.
+ * @post On success returns the number of matches replaced (0 if none) and
+ *       *s, *sz and *cap describe the final buffer. On failure returns a
+ *       negative code; *s, *sz and *cap may already reflect reallocation and
+ *       partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1343,6 +2047,13 @@ jstr_re_rplcn_backref_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size
  * Replace all regex matches in the entire string with `rplc`, expanding
  * backreferences. Equivalent to jstr_re_rplcn_backref_len_exec with n = SIZE_MAX.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      The replacement limit is SIZE_MAX and matching starts at offset
+ *      0, so anchored patterns are unsupported. nmatch is clamped to
+ *      JSTR_RE_NMATCH_MAX (10) and must cover every
+ *      \digit used in rplc. *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1355,6 +2066,26 @@ jstr_re_rplcn_backref_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size
  * @note nmatch is clamped to JSTR_RE_NMATCH_MAX (10).
  *
  * @return jstr_re_off_ty Number of matches replaced (0 if none), or negative on error.
+ * @post On success returns the number of matches replaced (0 if none) and
+ *       *s, *sz and *cap describe the final buffer. On failure returns a
+ *       negative code; *s, *sz and *cap may already reflect reallocation and
+ *       partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1376,6 +2107,16 @@ jstr_re_rplcall_backref_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t 
  * backreferences. Equivalent to jstr_re_rplcn_backref_len_from_exec with
  * n = SIZE_MAX.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      The replacement limit is SIZE_MAX. start_idx <= *sz, with
+ *      start_idx == *sz allowed only when *sz == 0;
+ *      do not use anchored patterns (^/$) because matching starts at
+ *      start_idx.
+ *      nmatch is clamped to JSTR_RE_NMATCH_MAX (10) and must cover every
+ *      \digit used in rplc.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1389,6 +2130,26 @@ jstr_re_rplcall_backref_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t 
  * @note nmatch is clamped to JSTR_RE_NMATCH_MAX (10).
  *
  * @return jstr_re_off_ty Number of matches replaced (0 if none), or negative on error.
+ * @post On success returns the number of matches replaced (0 if none) and
+ *       *s, *sz and *cap describe the final buffer. On failure returns a
+ *       negative code; *s, *sz and *cap may already reflect reallocation and
+ *       partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1409,6 +2170,14 @@ jstr_re_rplcall_backref_len_from_exec(const jstr_re_ty *R preg, char *R *R s, si
  * Replace up to `n` regex matches in the entire string with `rplc`, expanding
  * backreferences.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      n == 0 returns 0 and rplc_len == 0 delegates to removal;
+ *      matching starts at offset 0, so anchored patterns are unsupported.
+ *      nmatch is clamped to JSTR_RE_NMATCH_MAX (10) and must cover every
+ *      \digit used in rplc.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1422,6 +2191,26 @@ jstr_re_rplcall_backref_len_from_exec(const jstr_re_ty *R preg, char *R *R s, si
  * @param n size_t n Maximum replacements.
  *
  * @return jstr_re_off_ty Number of matches replaced (0 if none), or negative on error.
+ * @post On success returns the number of matches replaced (0 if none) and
+ *       *s, *sz and *cap describe the final buffer. On failure returns a
+ *       negative code; *s, *sz and *cap may already reflect reallocation and
+ *       partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1443,6 +2232,16 @@ jstr_re_rplcn_backref_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R
  * expanding backreferences. Equivalent to jstr_re_rplcn_backref_len_from_exec
  * with n = 1.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      n is implicitly 1.
+ *      start_idx <= *sz, with start_idx == *sz allowed only when *sz == 0;
+ *      do not use anchored patterns (^/$) because matching starts at
+ *      start_idx.
+ *      nmatch is clamped to JSTR_RE_NMATCH_MAX (10) and must cover every
+ *      \digit used in rplc.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1456,6 +2255,26 @@ jstr_re_rplcn_backref_len_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R
  * @note nmatch is clamped to JSTR_RE_NMATCH_MAX (10).
  *
  * @return jstr_re_off_ty Number replaced (0 or 1), negative on error.
+ * @post On a match returns 1 and *s, *sz and *cap describe the replaced string;
+ *       on no match returns 0 with those outputs unchanged. On failure
+ *       returns a negative code; *s, *sz and *cap may already reflect
+ *       reallocation and partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */
@@ -1477,6 +2296,14 @@ jstr_re_rplc_backref_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size_
  * backreferences. Equivalent to jstr_re_rplc_backref_len_from_exec with
  * start_idx = 0.
  *
+ * @pre preg, s, sz, and cap are non-NULL; *s is NUL-terminated with
+ *      strlen(*s) == *sz; rplc is non-NULL (also when rplc_len == 0);
+ *      preg was compiled by a successful jstr_re_comp.
+ *      n is implicitly 1 and matching starts at offset 0, so anchored
+ *      patterns are unsupported. nmatch is clamped to JSTR_RE_NMATCH_MAX
+ *      (10) and must cover every
+ *      \digit used in rplc.
+ *      *s may be reallocated.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s char *R *R s Pointer to string buffer pointer (non-NULL; may be reallocated).
  * @param sz size_t *R sz Pointer to current length (non-NULL).
@@ -1489,6 +2316,26 @@ jstr_re_rplc_backref_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size_
  * @note nmatch is clamped to JSTR_RE_NMATCH_MAX (10).
  *
  * @return jstr_re_off_ty Number replaced (0 or 1), negative on error.
+ * @post On a match returns 1 and *s, *sz and *cap describe the replaced string;
+ *       on no match returns 0 with those outputs unchanged. On failure
+ *       returns a negative code; *s, *sz and *cap may already reflect
+ *       reallocation and partial in-place edits; there is no rollback.
+ * @par Side Effects:
+ *   Calls regexec through jstr_re_exec_len, may delegate to
+ *   jstr_re_rmn_from_exec or jstr_re_rplc_len_from_exec, calls jstr_reserve
+ *   to grow a scratch region, memmove the source past *sz, stage and commit
+ *   each edit with the in-place iterator, expand backreferences with
+ *   jstr_internal_re_rplcbackrefcpy when enabled, and finish with
+ *   jstr_mempmove/jstr_strmove_len. Under JSTR_PANIC an error is printed to
+ *   stderr and the process exits; errno may be set by malloc/regexec.
+ * @par Threading and Reentrancy:
+ *   No internal locks or static mutable state; reentrant when the caller
+ *   owns the regex object and buffer named in @param. Callers must
+ *   serialize concurrent access to a shared preg or buffer, since regexec
+ *   on the same regex_t is not safe in all libc implementations.
+ *   Reallocation invalidates other aliases of *s.
+ *   Not async-signal-safe (malloc/regexec); the JSTR_PANIC error path
+ *   exits the process.
  *
  * @note `preg`, `s`, `sz`, `cap` must be non-NULL.
  */

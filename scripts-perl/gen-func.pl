@@ -82,11 +82,11 @@ foreach (jl_file_to_blocks(\$file_str1)) {
 			my $var_str;
 			# must make *_len() function
 			if ($var =~ /$PREFIX_LEN$/o) {
-				$dont_make_func = 0;
 				my $base_var = $var;
 				$base_var =~ s/$PREFIX_LEN(_|$)$/$1/o;
 				my $i_str = jl_arg_index(\@arg, \$base_var);
 				if ($i_str != -1) {
+					$dont_make_func = 0;
 					$var_str = jl_arg_get_var(\$arg[$i_str]);
 				} else {
 					goto DO_NOTHING;

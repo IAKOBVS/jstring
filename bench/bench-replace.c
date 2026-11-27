@@ -14,6 +14,8 @@
 char *buf;
 size_t buf_sz;
 size_t buf_cap;
+static char *naive_buf;
+static size_t naive_sz;
 
 static void
 simple_rplcall_naive(char *s, size_t *sz, const char *find, size_t find_len, const char *rplc, size_t rplc_len)
@@ -63,10 +65,10 @@ b_simple_rplcall_naive(void *dummy)
 {
 	size_t cs = 0;
 	for (size_t i = 0; i < 10; i++) {
-		buf_sz = BUFLEN;
-		simple_rplcall_naive(buf, &buf_sz, "a", 1, "bb", 2);
-		cs += buf_sz;
-		buf[0] ^= 1;
+		naive_sz = BUFLEN;
+		simple_rplcall_naive(naive_buf, &naive_sz, "a", 1, "bb", 2);
+		cs += naive_sz;
+		naive_buf[0] ^= 1;
 	}
 	return cs;
 }
@@ -145,6 +147,10 @@ main()
 		buf[i] = 'a' + (char)(i % 26);
 	buf[BUFLEN] = '\0';
 
+	naive_buf = malloc(BUFLEN * 2 + 1);
+	assert(naive_buf);
+	memcpy(naive_buf, buf, BUFLEN + 1);
+
 	RUN(b_jstr_rplcall_len, 0);
 	RUN(b_jstr_rplcall_len_samelen, 0);
 	RUN(b_simple_rplcall_naive, 0);
@@ -154,6 +160,7 @@ main()
 	RUN(b_jstr_rplcallchr, 0);
 	RUN(b_jstr_count, 0);
 
+	free(naive_buf);
 	free(buf);
 	return 0;
 }

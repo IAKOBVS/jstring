@@ -77,31 +77,6 @@ jp_buf_putstr(jp_buf_ty *b, jp_str_ty s)
 	return jp_buf_append(b, s.data, s.len);
 }
 
-int
-jp_buf_printf(jp_buf_ty *b, const char *fmt, ...)
-{
-	va_list ap;
-	va_list cp;
-	int n;
-
-	va_start(ap, fmt);
-	va_copy(cp, ap);
-	n = vsnprintf(NULL, 0, fmt, cp);
-	va_end(cp);
-	if (n < 0) {
-		va_end(ap);
-		return -1;
-	}
-	if (jp_buf_reserve(b, (size_t)n) != 0) {
-		va_end(ap);
-		return -1;
-	}
-	(void)vsnprintf(b->data + b->len, (size_t)n + 1, fmt, ap);
-	va_end(ap);
-	b->len += (size_t)n;
-	return 0;
-}
-
 /* ── arena ────────────────────────────────────────────────────────────── */
 
 #define JP_ARENA_BLOCK ((size_t)65536)
@@ -204,8 +179,7 @@ jp_tokens_free(jp_tokens_ty *t)
 }
 
 static int
-jp_tokens_push(jp_tokens_ty *t, jp_tok_kind_ty kind, size_t start, size_t end, unsigned int line,
-               unsigned int col)
+jp_tokens_push(jp_tokens_ty *t, jp_tok_kind_ty kind, size_t start, size_t end, unsigned int line)
 {
 	jp_token_ty *p;
 
@@ -217,13 +191,54 @@ jp_tokens_push(jp_tokens_ty *t, jp_tok_kind_ty kind, size_t start, size_t end, u
 		t->data = p;
 		t->cap = cap;
 	}
-	t->data[t->len].kind = kind;
-	t->data[t->len].start = start;
-	t->data[t->len].end = end;
-	t->data[t->len].line = line;
-	t->data[t->len].col = col;
+	p = &t->data[t->len];
+	p->kind = kind;
+	p->start = start;
+	p->end = end;
+	p->line = line;
 	t->len++;
 	return 0;
+}
+
+int
+jp_tok_punct(const char *src, const jp_token_ty *t, char c)
+{
+	return t->kind == JP_TK_PUNCT && t->end - t->start == 1 && src[t->start] == c;
+}
+
+jp_off_ty
+jp_tok_byte_end(const jp_tokens_ty *t, size_t tok_idx)
+{
+	if (tok_idx >= t->len)
+		return t->len ? t->data[t->len - 1].end : 0;
+	return t->data[tok_idx].end;
+}
+
+size_t
+jp_match_delim(const char *src, const jp_tokens_ty *toks, size_t open_idx, char open, char close,
+               size_t limit)
+{
+	size_t i;
+	int depth = 0;
+
+	if (open_idx >= limit || !jp_tok_punct(src, &toks->data[open_idx], open))
+		return JP_NPOS;
+	for (i = open_idx; i < limit; i++) {
+		const jp_token_ty *t = &toks->data[i];
+
+		if (!jp_tok_punct(src, t, open) && !jp_tok_punct(src, t, close))
+			continue;
+		if (src[t->start] == open) {
+			depth++;
+		} else {
+			if (depth == 0)
+				return JP_NPOS;
+			depth--;
+			if (depth == 0)
+				return i;
+		}
+	}
+	return JP_NPOS;
 }
 
 /* ── lexer ────────────────────────────────────────────────────────────── */
@@ -254,16 +269,14 @@ jp_is_hspace(char c)
 
 /* Skip a backslash-newline splice at src[i].  Returns the new index or i. */
 static size_t
-jp_splice(const char *src, size_t len, size_t i, unsigned int *line, unsigned int *col)
+jp_splice(const char *src, size_t len, size_t i, unsigned int *line)
 {
 	if (i + 1 < len && src[i] == '\\' && src[i + 1] == '\n') {
 		*line += 1;
-		*col = 1;
 		return i + 2;
 	}
 	if (i + 2 < len && src[i] == '\\' && src[i + 1] == '\r' && src[i + 2] == '\n') {
 		*line += 1;
-		*col = 1;
 		return i + 3;
 	}
 	return i;
@@ -274,18 +287,17 @@ jp_lex(const char *src, size_t len, jp_tokens_ty *out)
 {
 	size_t i = 0;
 	unsigned int line = 1;
-	unsigned int col = 1;
 	int at_line_start = 1;
+	int err = 0;
 
 	jp_tokens_init(out);
 	while (i < len) {
 		char c = src[i];
 		size_t start;
-		unsigned int sl, sc;
+		unsigned int sl;
 
-		/* line splices behave like whitespace */
 		{
-			size_t n = jp_splice(src, len, i, &line, &col);
+			size_t n = jp_splice(src, len, i, &line);
 			if (n != i) {
 				i = n;
 				continue;
@@ -294,25 +306,20 @@ jp_lex(const char *src, size_t len, jp_tokens_ty *out)
 		if (c == '\n') {
 			i++;
 			line++;
-			col = 1;
 			at_line_start = 1;
 			continue;
 		}
 		if (jp_is_hspace(c)) {
 			i++;
-			col++;
 			continue;
 		}
 
-		/* preprocessor directive: '#' is the first token on the logical line */
 		if (c == '#' && at_line_start) {
 			start = i;
 			sl = line;
-			sc = col;
 			i++;
-			col++;
 			while (i < len) {
-				size_t n = jp_splice(src, len, i, &line, &col);
+				size_t n = jp_splice(src, len, i, &line);
 				if (n != i) {
 					i = n;
 					continue;
@@ -320,159 +327,150 @@ jp_lex(const char *src, size_t len, jp_tokens_ty *out)
 				if (src[i] == '\n' || src[i] == '\r')
 					break;
 				i++;
-				col++;
 			}
-			if (jp_tokens_push(out, JP_TK_PP, start, i, sl, sc) != 0)
+			if (jp_tokens_push(out, JP_TK_PP, start, i, sl) != 0)
 				return -1;
 			at_line_start = 0;
 			continue;
 		}
 
-		/* comments */
 		if (c == '/' && i + 1 < len && src[i + 1] == '/') {
 			start = i;
 			sl = line;
-			sc = col;
 			i += 2;
-			col += 2;
 			while (i < len && src[i] != '\n')
-				i++, col++;
-			if (jp_tokens_push(out, JP_TK_COMMENT, start, i, sl, sc) != 0)
+				i++;
+			if (jp_tokens_push(out, JP_TK_COMMENT, start, i, sl) != 0)
 				return -1;
 			at_line_start = 0;
 			continue;
 		}
 		if (c == '/' && i + 1 < len && src[i + 1] == '*') {
+			int closed = 0;
+
 			start = i;
 			sl = line;
-			sc = col;
 			i += 2;
-			col += 2;
 			while (i < len) {
 				if (src[i] == '*' && i + 1 < len && src[i + 1] == '/') {
 					i += 2;
-					col += 2;
+					closed = 1;
 					break;
 				}
 				if (src[i] == '\n') {
 					i++;
 					line++;
-					col = 1;
 					continue;
 				}
 				i++;
-				col++;
 			}
-			if (jp_tokens_push(out, JP_TK_COMMENT, start, i, sl, sc) != 0)
+			if (!closed && err == 0)
+				err = -2;
+			if (jp_tokens_push(out, JP_TK_COMMENT, start, i, sl) != 0)
 				return -1;
-			/* comments are whitespace; at_line_start is unchanged */
 			continue;
 		}
 
-		/* identifiers */
 		if (jp_is_ident_start(c)) {
 			start = i;
 			sl = line;
-			sc = col;
 			while (i < len && jp_is_ident_char(src[i]))
-				i++, col++;
-			if (jp_tokens_push(out, JP_TK_IDENT, start, i, sl, sc) != 0)
+				i++;
+			if (jp_tokens_push(out, JP_TK_IDENT, start, i, sl) != 0)
 				return -1;
 			at_line_start = 0;
 			continue;
 		}
 
-		/* numbers */
 		if (jp_is_digit(c) || (c == '.' && i + 1 < len && jp_is_digit(src[i + 1]))) {
 			start = i;
 			sl = line;
-			sc = col;
 			i++;
-			col++;
 			while (i < len) {
 				char d = src[i];
 				if (jp_is_ident_char(d) || d == '.' || d == '\'') {
 					i++;
-					col++;
 					continue;
 				}
 				if ((d == '+' || d == '-') && i > start &&
-				    (src[i - 1] == 'e' || src[i - 1] == 'E' || src[i - 1] == 'p' || src[i - 1] == 'P')) {
+				    (src[i - 1] == 'e' || src[i - 1] == 'E' || src[i - 1] == 'p' ||
+				     src[i - 1] == 'P')) {
 					i++;
-					col++;
 					continue;
 				}
 				break;
 			}
-			if (jp_tokens_push(out, JP_TK_NUMBER, start, i, sl, sc) != 0)
+			if (jp_tokens_push(out, JP_TK_NUMBER, start, i, sl) != 0)
 				return -1;
 			at_line_start = 0;
 			continue;
 		}
 
-		/* string and character literals */
 		if (c == '"' || c == '\'') {
 			char quote = c;
+			int closed = 0;
+
 			start = i;
 			sl = line;
-			sc = col;
 			i++;
-			col++;
 			while (i < len) {
-				size_t n = jp_splice(src, len, i, &line, &col);
+				size_t n = jp_splice(src, len, i, &line);
 				if (n != i) {
 					i = n;
 					continue;
 				}
 				if (src[i] == '\\' && i + 1 < len) {
 					i += 2;
-					col += 2;
 					continue;
 				}
 				if (src[i] == quote) {
 					i++;
-					col++;
+					closed = 1;
 					break;
 				}
-				if (src[i] == '\n') {
-					/* unterminated literal; stop at newline */
+				if (src[i] == '\n')
 					break;
-				}
 				i++;
-				col++;
 			}
-			if (jp_tokens_push(out, quote == '"' ? JP_TK_STRING : JP_TK_CHAR, start, i, sl, sc) != 0)
+			if (!closed && err == 0)
+				err = -3;
+			if (jp_tokens_push(out, quote == '"' ? JP_TK_STRING : JP_TK_CHAR, start, i, sl) != 0)
 				return -1;
 			at_line_start = 0;
 			continue;
 		}
 
-		/* punctuators: `...` is a single token, everything else is one byte */
 		start = i;
 		sl = line;
-		sc = col;
-		if (c == '.' && i + 2 < len && src[i + 1] == '.' && src[i + 2] == '.') {
+		if (c == '.' && i + 2 < len && src[i + 1] == '.' && src[i + 2] == '.')
 			i += 3;
-			col += 3;
-		} else {
+		else
 			i++;
-			col++;
-		}
-		if (jp_tokens_push(out, JP_TK_PUNCT, start, i, sl, sc) != 0)
+		if (jp_tokens_push(out, JP_TK_PUNCT, start, i, sl) != 0)
 			return -1;
 		at_line_start = 0;
 	}
 
-	return jp_tokens_push(out, JP_TK_EOF, len, len, line, col);
+	if (jp_tokens_push(out, JP_TK_EOF, len, len, line) != 0)
+		return -1;
+	return err;
 }
 
-/* ── preprocessor helpers ─────────────────────────────────────────────── */
+/* ── length-aware string helpers ──────────────────────────────────────── */
 
-static int
+int
 jp_word_eq_n(const char *s, size_t n, const char *word, size_t word_len)
 {
 	return n == word_len && memcmp(s, word, n) == 0;
 }
+
+int
+jp_byte_prefix(const char *s, size_t n, const char *prefix, size_t prefix_len)
+{
+	return n >= prefix_len && (prefix_len == 0 || memcmp(s, prefix, prefix_len) == 0);
+}
+
+/* ── preprocessor helpers ─────────────────────────────────────────────── */
 
 int
 jp_pp_is_n(const char *src, const jp_token_ty *tok, const char *word, size_t word_len)
@@ -503,15 +501,15 @@ jp_pp_undef_name(const char *src, const jp_token_ty *tok, jp_span_ty *name)
 	if (!jp_pp_is_n(src, tok, JP_LIT("undef")))
 		return 0;
 	i = tok->start;
-	i++; /* '#' */
+	i++;
 	while (i < tok->end && jp_is_hspace(src[i]))
 		i++;
 	while (i < tok->end && jp_is_ident_char(src[i]))
-		i++; /* "undef" */
+		i++;
 	while (i < tok->end && jp_is_hspace(src[i]))
 		i++;
 	start = i;
-	while (i < tok->end && (jp_is_ident_char(src[i]) || src[i] == '_'))
+	while (i < tok->end && jp_is_ident_char(src[i]))
 		i++;
 	if (i == start)
 		return 0;

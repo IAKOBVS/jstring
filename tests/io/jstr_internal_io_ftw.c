@@ -20,7 +20,7 @@ cb_count(const struct JSTR_IO_FTW *ftw, const void *args)
 int
 main(void)
 {
-	(void)jstr_internal_io_ftw;
+	(void)jstr_internal_io_ftw_len;
 	char tmpdir[] = "/tmp/jstr_iftw_XXXXXX";
 	assert(mkdtemp(tmpdir));
 	char p[256];

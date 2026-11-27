@@ -164,10 +164,10 @@ def pass1_len_wrappers(file_str1: str, used_names: list[str]) -> str:
                 # size_t var named `*_len`: derive length from the buffer
                 # argument whose name is `var` without the `_len` suffix.
                 if var.endswith(PREFIX_LEN):
-                    replaced_size = True
                     base_var: str = re.sub(re.escape(PREFIX_LEN) + r'(_|$)', r'\1', var)
                     buf_idx: int = jl_arg_index(arg_list, base_var)
                     if buf_idx != -1:
+                        replaced_size = True
                         var_str: str = jl_arg_get_var(arg_list[buf_idx])
                         body += "strlen((const char *)" + var_str + ")"
                         arg_list.pop(i)
