@@ -70,6 +70,13 @@ main(void)
 	check("aXbXcX", 2, "X", "aXbcX", 1);
 	check("aXbXcX", 0, "X", "abXcX", 1);
 
+	/* start_idx at the end is a no-op; empty reject removes nothing;
+	 * an all-reject tail is removed in full and reports its length. */
+	check("abc", sizeof("abc") - 1, "a", "abc", 0);
+	check("abc", 1, "", "abc", 0);
+	check("aaa", 0, "a", "", sizeof("aaa") - 1);
+	check("aaabbb", 3, "ab", "aaa", sizeof("bbb") - 1);
+
 	/* _len variant must agree with the unsuffixed variant byte-for-byte. */
 	{
 		char a[1026], b[1026], reject[8];

@@ -27,6 +27,18 @@ for f in "$here"/fixtures/*.ns.h; do
 	fi
 done
 
+for f in "$here"/fixtures/*.bad.h; do
+	if "$bin" gen-func "$f" >/dev/null 2>&1; then
+		echo "FAIL: $(basename "$f") (expected failure)" >&2
+		rc=1
+	fi
+done
+
+if [ -n "$("$bin" --check gen-func "$here/fixtures/blankline.gen.h")" ]; then
+	echo "FAIL: --check produced output" >&2
+	rc=1
+fi
+
 if [ "$rc" -eq 0 ]; then
 	echo "parser tests: OK"
 fi

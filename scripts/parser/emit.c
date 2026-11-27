@@ -338,27 +338,11 @@ jp_raw_attrs(const char *src, const jp_tokens_ty *toks, const jp_function_ty *fn
 			       (toks->data[next].kind == JP_TK_COMMENT ||
 			        toks->data[next].kind == JP_TK_PP))
 				next++;
-			if (next < fn->attrs_end && src[toks->data[next].start] == '(') {
-				int depth = 0;
-				size_t j;
+			if (next < fn->attrs_end && jp_tok_punct(src, &toks->data[next], '(')) {
+				size_t rp = jp_match_delim(src, toks, next, '(', ')', fn->attrs_end);
 
-				for (j = next; j < fn->attrs_end; j++) {
-					const jp_token_ty *tj = &toks->data[j];
-					char c;
-
-					if (tj->kind != JP_TK_PUNCT || tj->end - tj->start != 1)
-						continue;
-					c = src[tj->start];
-					if (c == '(')
-						depth++;
-					else if (c == ')') {
-						depth--;
-						if (depth == 0) {
-							i = j;
-							break;
-						}
-					}
-				}
+				if (rp != JP_NPOS)
+					i = rp;
 			}
 			continue;
 		}
@@ -468,7 +452,7 @@ jp_pass1(const jp_sig_ty *in, jp_names_ty *declared, jp_arena_ty *arena, jp_sig_
 	jp_sigparam_ty *remaining;
 	size_t nrem = 0;
 	size_t i;
-	int replaced = 0;
+		int did_rewrite = 0;
 	int first_arg = 1;
 	jp_buf_ty args;
 	jp_str_ty attrs;
@@ -497,7 +481,6 @@ jp_pass1(const jp_sig_ty *in, jp_names_ty *declared, jp_arena_ty *arena, jp_sig_
 			size_t buf_idx = (size_t)-1;
 			int found = 0;
 
-			replaced = 1;
 			for (j = 0; j < in->nparams; j++) {
 				if (jp_str_eq(in->params[j].var, base_var)) {
 					buf_idx = j;
@@ -517,6 +500,7 @@ jp_pass1(const jp_sig_ty *in, jp_names_ty *declared, jp_arena_ty *arena, jp_sig_
 			if (found) {
 				jp_buf_ty tmp;
 
+				did_rewrite = 1;
 				jp_buf_init(&tmp);
 				jp_buf_append(&tmp, JP_LIT("strlen((const char *)"));
 				jp_buf_putstr(&tmp, in->params[buf_idx].var);
@@ -526,47 +510,53 @@ jp_pass1(const jp_sig_ty *in, jp_names_ty *declared, jp_arena_ty *arena, jp_sig_
 				continue;
 			}
 		} else if (p->has_size_t && JP_EQ(p->var, "sz") && !p->is_ptr) {
-			size_t buf_idx = 0;
+			size_t buf_idx = (size_t)-1;
 			size_t j;
+			int found_buf = 0;
 
-			/* The length comes from the data buffer, which is not
-			 * necessarily the first parameter (e.g. `t, s, sz, ...`). */
 			for (j = 0; j < in->nparams; j++) {
 				if (JP_EQ(in->params[j].var, "s") && !in->params[j].has_size_t) {
 					buf_idx = j;
-					goto found_bare_buf;
-				}
-			}
-			for (j = i; j > 0; j--) {
-				if (in->params[j - 1].is_ptr &&
-				    JP_CONTAINS(in->params[j - 1].text, "char")) {
-					buf_idx = j - 1;
-					goto found_bare_buf;
-				}
-			}
-			for (j = i; j > 0; j--) {
-				if (in->params[j - 1].is_ptr) {
-					buf_idx = j - 1;
+					found_buf = 1;
 					break;
 				}
 			}
-		found_bare_buf: {
-			jp_buf_ty tmp;
+			if (!found_buf) {
+				for (j = i; j > 0; j--) {
+					if (in->params[j - 1].is_ptr &&
+					    JP_CONTAINS(in->params[j - 1].text, "char")) {
+						buf_idx = j - 1;
+						found_buf = 1;
+						break;
+					}
+				}
+			}
+			if (!found_buf) {
+				for (j = i; j > 0; j--) {
+					if (in->params[j - 1].is_ptr) {
+						buf_idx = j - 1;
+						found_buf = 1;
+						break;
+					}
+				}
+			}
+			if (found_buf) {
+				jp_buf_ty tmp;
 
-			replaced = 1;
-			jp_buf_init(&tmp);
-			jp_buf_append(&tmp, JP_LIT("strlen((const char *)"));
-			jp_buf_putstr(&tmp, in->params[buf_idx].var);
-			jp_buf_putc(&tmp, ')');
-			jp_arg_append(&args, (jp_str_ty){tmp.data, tmp.len}, &first_arg);
-			jp_buf_free(&tmp);
-			continue;
-		}
+				did_rewrite = 1;
+				jp_buf_init(&tmp);
+				jp_buf_append(&tmp, JP_LIT("strlen((const char *)"));
+				jp_buf_putstr(&tmp, in->params[buf_idx].var);
+				jp_buf_putc(&tmp, ')');
+				jp_arg_append(&args, (jp_str_ty){tmp.data, tmp.len}, &first_arg);
+				jp_buf_free(&tmp);
+				continue;
+			}
 		}
 		remaining[nrem++] = *p;
 		jp_arg_append(&args, p->var, &first_arg);
 	}
-	if (!replaced) {
+	if (!did_rewrite) {
 		jp_buf_free(&args);
 		return 0;
 	}
@@ -608,6 +598,7 @@ jp_pass2(const jp_sig_ty *in, jp_names_ty *used, jp_arena_ty *arena, jp_buf_ty *
 	jp_sigparam_ty *remaining;
 	size_t nrem = 0;
 	size_t i;
+	size_t data_idx = JP_NPOS;
 	int has_size_or_cap = 0;
 	int has_data = 0;
 	int returns_end_ptr = 0;
@@ -633,6 +624,26 @@ jp_pass2(const jp_sig_ty *in, jp_names_ty *used, jp_arena_ty *arena, jp_buf_ty *
 		}
 	}
 	if (!has_size_or_cap)
+		return 0;
+
+	for (i = 0; i < in->nparams; i++) {
+		if (JP_EQ(in->params[i].var, "s")) {
+			data_idx = i;
+			break;
+		}
+	}
+	if (data_idx == JP_NPOS) {
+		for (i = 0; i < in->nparams; i++) {
+			const jp_sigparam_ty *p = &in->params[i];
+
+			if (p->is_ptr && !p->has_size_t && !JP_EQ(p->var, "sz") &&
+			    !JP_EQ(p->var, "cap")) {
+				data_idx = i;
+				break;
+			}
+		}
+	}
+	if (data_idx == JP_NPOS)
 		return 0;
 
 	j_name = jp_concat_lit(in->name, JP_LIT("_j"), arena);
@@ -669,7 +680,7 @@ jp_pass2(const jp_sig_ty *in, jp_names_ty *used, jp_arena_ty *arena, jp_buf_ty *
 	for (i = 0; i < in->nparams; i++) {
 		const jp_sigparam_ty *p = &in->params[i];
 
-		if (JP_EQ(p->var, "s")) {
+		if (i == data_idx) {
 			has_data = 1;
 			if (p->is_ptr_ptr)
 				jp_arg_append(&args, JP_SLIT("&j->data"), &first_arg);
@@ -760,9 +771,11 @@ jp_generate(const char *src, size_t len, jp_buf_ty *out)
 	size_t cap = 0;
 	size_t i = 0;
 	size_t pos = 0;
+	int rc;
 
-	if (jp_lex(src, len, &toks) != 0)
-		return -1;
+	rc = jp_lex(src, len, &toks);
+	if (rc != 0)
+		return rc;
 	jp_arena_init(&arena);
 	jp_names_init(&declared);
 	jp_names_init(&used);
@@ -778,23 +791,10 @@ jp_generate(const char *src, size_t len, jp_buf_ty *out)
 			i++;
 			continue;
 		}
-		if (t->kind == JP_TK_PUNCT && t->end - t->start == 1 && src[t->start] == '{') {
-			size_t j;
-			int depth = 0;
+		if (jp_tok_punct(src, t, '{')) {
+			size_t rb = jp_match_delim(src, &toks, i, '{', '}', toks.len);
 
-			for (j = i; j < toks.len; j++) {
-				const jp_token_ty *tj = &toks.data[j];
-				if (tj->kind == JP_TK_PUNCT && tj->end - tj->start == 1) {
-					if (src[tj->start] == '{')
-						depth++;
-					else if (src[tj->start] == '}') {
-						depth--;
-						if (depth == 0)
-							break;
-					}
-				}
-			}
-			i = (j < toks.len) ? j + 1 : toks.len;
+			i = (rb == JP_NPOS) ? toks.len : rb + 1;
 			continue;
 		}
 		memset(&res, 0, sizeof(res));
@@ -836,7 +836,7 @@ jp_generate(const char *src, size_t len, jp_buf_ty *out)
 
 			jp_names_add(&declared, &arena, name);
 		}
-		i = (res.end > i) ? res.end : i + 1;
+		i = (res.end_tok > i) ? res.end_tok : i + 1;
 	}
 
 	/* Pass 1. */
@@ -881,7 +881,7 @@ jp_generate(const char *src, size_t len, jp_buf_ty *out)
 	/* Assemble: copy source, inserting wrappers after each function item. */
 	jp_buf_init(out);
 	for (i = 0; i < nitems; i++) {
-		size_t end = items[i].fn.end_off;
+		size_t end = items[i].fn.end_byte;
 		int inserted = 0;
 
 		if (end < pos || end > len)
@@ -953,85 +953,89 @@ jp_ns_should_ignore(jp_str_ty s, const jp_names_ty *ignore)
 	return 0;
 }
 
-static void
-jp_ns_scan(const char *src, size_t len, jp_str_ty prefix, const jp_names_ty *names,
-           jp_buf_ty *out)
+static int
+jp_ns_ident_start(char c)
 {
-	size_t i = 0;
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+}
 
-	while (i < len) {
+static int
+jp_ns_ident_char(char c)
+{
+	return jp_ns_ident_start(c) || (c >= '0' && c <= '9');
+}
+
+static void
+jp_ns_rewrite_pp(const char *src, size_t start, size_t end, jp_str_ty prefix,
+                 const jp_names_ty *names, jp_buf_ty *out)
+{
+	size_t i = start;
+
+	while (i < end) {
 		char c = src[i];
 
-		if (c == '/' && i + 1 < len && src[i + 1] == '/') {
-			size_t start = i;
+		if (c == '/' && i + 1 < end && src[i + 1] == '/') {
+			size_t b = i;
 
-			i += 2;
-			while (i < len && src[i] != '\n')
-				i++;
-			jp_buf_append(out, src + start, i - start);
+			while (b < end && src[b] != '\n')
+				b++;
+			jp_buf_append(out, src + i, b - i);
+			i = b;
 			continue;
 		}
-		if (c == '/' && i + 1 < len && src[i + 1] == '*') {
-			size_t start = i;
+		if (c == '/' && i + 1 < end && src[i + 1] == '*') {
+			size_t b = i + 2;
 
-			i += 2;
-			while (i + 1 < len && !(src[i] == '*' && src[i + 1] == '/'))
-				i++;
-			if (i + 1 < len)
-				i += 2;
-			jp_buf_append(out, src + start, i - start);
+			while (b + 1 < end && !(src[b] == '*' && src[b + 1] == '/'))
+				b++;
+			if (b + 1 < end)
+				b += 2;
+			jp_buf_append(out, src + i, b - i);
+			i = b;
 			continue;
 		}
 		if (c == '"' || c == '\'') {
 			char quote = c;
-			size_t start = i;
+			size_t b = i + 1;
 
-			i++;
-			while (i < len) {
-				if (src[i] == '\\' && i + 1 < len) {
-					i += 2;
+			while (b < end) {
+				if (src[b] == '\\' && b + 2 < end && src[b + 1] == '\r' &&
+				    src[b + 2] == '\n') {
+					b += 3;
 					continue;
 				}
-				if (src[i] == quote) {
-					i++;
+				if (src[b] == '\\' && b + 1 < end && src[b + 1] == '\n') {
+					b += 2;
+					continue;
+				}
+				if (src[b] == '\\' && b + 1 < end) {
+					b += 2;
+					continue;
+				}
+				if (src[b] == quote) {
+					b++;
 					break;
 				}
-				if (src[i] == '\n')
+				if (src[b] == '\n')
 					break;
-				i++;
+				b++;
 			}
-			jp_buf_append(out, src + start, i - start);
+			jp_buf_append(out, src + i, b - i);
+			i = b;
 			continue;
 		}
-		if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_') {
-			size_t start = i;
+		if (jp_ns_ident_start(c)) {
+			size_t b = i + 1;
 			jp_str_ty word;
-			int found = 0;
-			size_t k;
 
-			i++;
-			while (i < len) {
-				char d = src[i];
-				if ((d >= 'A' && d <= 'Z') || (d >= 'a' && d <= 'z') ||
-				    (d >= '0' && d <= '9') || d == '_')
-					i++;
-				else
-					break;
-			}
-			word.data = src + start;
-			word.len = i - start;
-			for (k = 0; k < names->len; k++) {
-				if (jp_str_eq(names->data[k], word)) {
-					found = 1;
-					break;
-				}
-			}
-			if (found) {
+			while (b < end && jp_ns_ident_char(src[b]))
+				b++;
+			word.data = src + i;
+			word.len = b - i;
+			if (jp_names_has(names, word))
 				jp_buf_putstr(out, prefix);
-				jp_buf_putstr(out, word);
-			} else {
-				jp_buf_putstr(out, word);
-			}
+			jp_buf_append(out, src + i, b - i);
+			i = b;
 			continue;
 		}
 		jp_buf_putc(out, c);
@@ -1039,17 +1043,45 @@ jp_ns_scan(const char *src, size_t len, jp_str_ty prefix, const jp_names_ty *nam
 	}
 }
 
+static void
+jp_ns_scan(const char *src, size_t len, const jp_tokens_ty *toks, jp_str_ty prefix,
+           const jp_names_ty *names, jp_buf_ty *out)
+{
+	size_t pos = 0;
+	size_t i;
+
+	for (i = 0; i < toks->len; i++) {
+		const jp_token_ty *t = &toks->data[i];
+
+		if (t->start > pos)
+			jp_buf_append(out, src + pos, t->start - pos);
+		if (t->kind == JP_TK_PP) {
+			jp_ns_rewrite_pp(src, t->start, t->end, prefix, names, out);
+		} else {
+			if (t->kind == JP_TK_IDENT &&
+			    jp_names_has(names, (jp_str_ty){src + t->start, t->end - t->start}))
+				jp_buf_putstr(out, prefix);
+			jp_buf_append(out, src + t->start, t->end - t->start);
+		}
+		pos = t->end;
+	}
+	if (pos < len)
+		jp_buf_append(out, src + pos, len - pos);
+}
+
 int
-jp_namespace(const char *src, size_t len, jp_buf_ty *out)
+jp_namespace(const char *src, size_t len, jp_str_ty prefix, jp_buf_ty *out)
 {
 	jp_tokens_ty toks;
 	jp_arena_ty arena;
 	jp_names_ty names;
 	jp_names_ty ignore;
 	size_t i;
+	int rc;
 
-	if (jp_lex(src, len, &toks) != 0)
-		return -1;
+	rc = jp_lex(src, len, &toks);
+	if (rc != 0)
+		return rc;
 	jp_arena_init(&arena);
 	jp_names_init(&names);
 	jp_names_init(&ignore);
@@ -1085,7 +1117,7 @@ jp_namespace(const char *src, size_t len, jp_buf_ty *out)
 	}
 
 	jp_buf_init(out);
-	jp_ns_scan(src, len, JP_SLIT("JSTR_INTERNAL_"), &names, out);
+	jp_ns_scan(src, len, &toks, prefix, &names, out);
 	jp_names_free(&names);
 	jp_names_free(&ignore);
 	jp_arena_free(&arena);

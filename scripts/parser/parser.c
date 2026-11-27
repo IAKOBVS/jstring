@@ -2,29 +2,6 @@
 
 #include <string.h>
 
-#define JP_NPOS ((size_t)-1)
-
-#define JP_WORD_EQ(s, n, lit) jp_word_eq_n((s), (n), JP_LIT(lit))
-#define JP_STARTS(s, n, lit) jp_starts_with_n((s), (n), JP_LIT(lit))
-
-static int
-jp_word_eq_n(const char *s, size_t n, const char *word, size_t word_len)
-{
-	return n == word_len && memcmp(s, word, n) == 0;
-}
-
-static int
-jp_starts_with_n(const char *s, size_t n, const char *prefix, size_t prefix_len)
-{
-	return n >= prefix_len && memcmp(s, prefix, prefix_len) == 0;
-}
-
-static int
-jp_tok_punct(const char *src, const jp_token_ty *t, char c)
-{
-	return t->kind == JP_TK_PUNCT && t->end - t->start == 1 && src[t->start] == c;
-}
-
 static int
 jp_tok_dots(const jp_token_ty *t)
 {
@@ -41,16 +18,41 @@ jp_is_storage(const char *s, size_t n)
 }
 
 static int
+jp_is_qualifier(const char *s, size_t n)
+{
+	return JP_WORD_EQ(s, n, "const") || JP_WORD_EQ(s, n, "volatile") ||
+	       JP_WORD_EQ(s, n, "restrict") || JP_WORD_EQ(s, n, "__restrict") ||
+	       JP_WORD_EQ(s, n, "R");
+}
+
+static int
 jp_is_attr_macro(const char *s, size_t n)
 {
-	return JP_STARTS(s, n, "JSTR_FUNC") || JP_STARTS(s, n, "JSTR_ATTR_") ||
-	       JP_STARTS(s, n, "JSTR_NONNULL");
+	static const jp_str_ty names[] = {
+		JP_STR_LIT("JSTR_FUNC"),
+		JP_STR_LIT("JSTR_FUNC_VOID"),
+		JP_STR_LIT("JSTR_FUNC_PURE"),
+		JP_STR_LIT("JSTR_FUNC_CONST"),
+		JP_STR_LIT("JSTR_FUNC_MAY_NULL"),
+		JP_STR_LIT("JSTR_FUNC_PURE_MAY_NULL"),
+		JP_STR_LIT("JSTR_FUNC_VOID_MAY_NULL"),
+		JP_STR_LIT("JSTR_FUNC_RET_NONNULL"),
+		JP_STR_LIT("JSTR_NONNULL"),
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		if (jp_word_eq_n(s, n, names[i].data, names[i].len))
+			return 1;
+	}
+	return n > sizeof("JSTR_ATTR_") - 1 &&
+	       JP_PREFIX(s, n, "JSTR_ATTR_");
 }
 
 static int
 jp_is_internal_macro(const char *s, size_t n)
 {
-	return JP_STARTS(s, n, "JSTR_INTERNAL_");
+	return n > sizeof("JSTR_INTERNAL_") - 1 && JP_PREFIX(s, n, "JSTR_INTERNAL_");
 }
 
 static int
@@ -102,30 +104,6 @@ jp_prev_sig(const jp_tokens_ty *toks, size_t i)
 	return JP_NPOS;
 }
 
-static size_t
-jp_match(const char *src, const jp_tokens_ty *toks, size_t open_idx, char open, char close)
-{
-	size_t i;
-	int depth = 0;
-
-	for (i = open_idx; i < toks->len; i++) {
-		const jp_token_ty *t = &toks->data[i];
-		char c;
-
-		if (t->kind != JP_TK_PUNCT || t->end - t->start != 1)
-			continue;
-		c = src[t->start];
-		if (c == open) {
-			depth++;
-		} else if (c == close) {
-			depth--;
-			if (depth == 0)
-				return i;
-		}
-	}
-	return JP_NPOS;
-}
-
 static jp_span_ty
 jp_span_empty(void)
 {
@@ -143,8 +121,8 @@ jp_find_param_name(const char *src, const jp_tokens_ty *toks, size_t a, size_t b
 	size_t i;
 	size_t idx;
 
-	/* Function-pointer parameter: the declarator name follows the first `*`
-	 * inside parentheses, e.g. `int (*cb)(int)`. */
+	/* Function-pointer parameters: skip `*` and qualifiers after `(` to
+	 * reach the declarator name, e.g. `void (*const cb)(int)`. */
 	for (i = a; i < b; i++) {
 		const jp_token_ty *t = &toks->data[i];
 		size_t j;
@@ -156,11 +134,23 @@ jp_find_param_name(const char *src, const jp_tokens_ty *toks, size_t a, size_t b
 		j = jp_next_sig(toks, i + 1);
 		if (j >= b || !jp_tok_punct(src, &toks->data[j], '*'))
 			continue;
-		k = jp_next_sig(toks, j + 1);
-		if (k >= b || toks->data[k].kind != JP_TK_IDENT)
+		j = jp_next_sig(toks, j + 1);
+		while (j < b) {
+			const jp_token_ty *q = &toks->data[j];
+
+			if (jp_tok_punct(src, q, '*') ||
+			    (q->kind == JP_TK_IDENT &&
+			     jp_is_qualifier(src + q->start, q->end - q->start))) {
+				j = jp_next_sig(toks, j + 1);
+				continue;
+			}
+			break;
+		}
+		if (j >= b || toks->data[j].kind != JP_TK_IDENT)
 			continue;
-		if (jp_is_type_keyword(src + toks->data[k].start, toks->data[k].end - toks->data[k].start))
+		if (jp_is_type_keyword(src + toks->data[j].start, toks->data[j].end - toks->data[j].start))
 			continue;
+		k = j;
 		m = jp_next_sig(toks, k + 1);
 		if (m < b && jp_tok_punct(src, &toks->data[m], ')')) {
 			r.start = toks->data[k].start;
@@ -169,18 +159,17 @@ jp_find_param_name(const char *src, const jp_tokens_ty *toks, size_t a, size_t b
 		}
 	}
 
-	/* Named parameter: the last identifier that is not a type keyword,
-	 * skipping an optional array suffix. */
 	idx = jp_prev_sig(toks, b);
 	if (idx != JP_NPOS && jp_tok_punct(src, &toks->data[idx], ']')) {
 		int depth = 0;
 		for (i = idx + 1; i > a; i--) {
 			const jp_token_ty *t = &toks->data[i - 1];
 
-			if (jp_tok_punct(src, t, ']'))
+			if (jp_tok_punct(src, t, ']')) {
 				depth++;
-			else if (jp_tok_punct(src, t, '[')) {
-				depth--;
+			} else if (jp_tok_punct(src, t, '[')) {
+				if (depth > 0)
+					depth--;
 				if (depth == 0) {
 					idx = jp_prev_sig(toks, i - 1);
 					break;
@@ -214,15 +203,14 @@ jp_add_param(const char *src, const jp_tokens_ty *toks, size_t a, size_t b, jp_a
 	jp_param_ty p;
 
 	first = a;
-	while (first < b && (toks->data[first].kind == JP_TK_COMMENT))
+	while (first < b && toks->data[first].kind == JP_TK_COMMENT)
 		first++;
 	last = b;
-	while (last > first && (toks->data[last - 1].kind == JP_TK_COMMENT))
+	while (last > first && toks->data[last - 1].kind == JP_TK_COMMENT)
 		last--;
 	if (first >= last)
 		return;
 
-	/* variadic marker */
 	if (last - first == 1 && jp_tok_dots(&toks->data[first])) {
 		fn->variadic = 1;
 		return;
@@ -236,7 +224,7 @@ jp_add_param(const char *src, const jp_tokens_ty *toks, size_t a, size_t b, jp_a
 	for (i = first; i < last; i++) {
 		const jp_token_ty *t = &toks->data[i];
 
-		if (t->kind == JP_TK_PUNCT && t->end - t->start == 1 && src[t->start] == '*')
+		if (jp_tok_punct(src, t, '*'))
 			p.is_ptr++;
 		if (t->kind == JP_TK_IDENT) {
 			size_t tl = t->end - t->start;
@@ -250,14 +238,12 @@ jp_add_param(const char *src, const jp_tokens_ty *toks, size_t a, size_t b, jp_a
 	if (p.is_ptr >= 2)
 		p.is_ptr_ptr = 1;
 
-	/* `const` only qualifies the data when it precedes the first `*`. */
 	for (i = first; i < last; i++) {
 		const jp_token_ty *t = &toks->data[i];
 
-		if (t->kind == JP_TK_PUNCT && t->end - t->start == 1 && src[t->start] == '*')
+		if (jp_tok_punct(src, t, '*'))
 			break;
-		if (t->kind == JP_TK_IDENT &&
-		    JP_WORD_EQ(src + t->start, t->end - t->start, "const")) {
+		if (t->kind == JP_TK_IDENT && JP_WORD_EQ(src + t->start, t->end - t->start, "const")) {
 			p.is_const = 1;
 			break;
 		}
@@ -294,9 +280,10 @@ jp_parse_params(const char *src, const jp_tokens_ty *toks, size_t lp, size_t rp,
 		if (jp_tok_punct(src, t, '(') || jp_tok_punct(src, t, '[') || jp_tok_punct(src, t, '{'))
 			depth++;
 		else if (jp_tok_punct(src, t, ')') || jp_tok_punct(src, t, ']') ||
-		         jp_tok_punct(src, t, '}'))
-			depth--;
-		else if (depth == 0 && jp_tok_punct(src, t, ',')) {
+		         jp_tok_punct(src, t, '}')) {
+			if (depth > 0)
+				depth--;
+		} else if (depth == 0 && jp_tok_punct(src, t, ',')) {
 			jp_add_param(src, toks, a, i, arena, fn, &cap);
 			a = i + 1;
 		}
@@ -327,9 +314,8 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 
 	memset(out, 0, sizeof(*out));
 	out->kind = JP_DECL_NONE;
-	out->end = start;
+	out->end_tok = start;
 
-	/* Leading declaration attributes/storage. */
 	while (j < n) {
 		const jp_token_ty *t = &toks->data[j];
 		const char *text;
@@ -349,10 +335,10 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 			size_t next = jp_next_sig(toks, j + 1);
 
 			if (next < n && jp_tok_punct(src, &toks->data[next], '(')) {
-				size_t rp = jp_match(src, toks, next, '(', ')');
-				out->end = (rp == JP_NPOS) ? n : rp + 1;
+				size_t rp = jp_match_delim(src, toks, next, '(', ')', n);
+				out->end_tok = (rp == JP_NPOS) ? n : rp + 1;
 			} else {
-				out->end = j + 1;
+				out->end_tok = j + 1;
 			}
 			return 0;
 		}
@@ -364,9 +350,9 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 			j++;
 			next = jp_next_sig(toks, j);
 			if (next < n && jp_tok_punct(src, &toks->data[next], '(')) {
-				size_t rp = jp_match(src, toks, next, '(', ')');
+				size_t rp = jp_match_delim(src, toks, next, '(', ')', n);
 				if (rp == JP_NPOS) {
-					out->end = n;
+					out->end_tok = n;
 					return 0;
 				}
 				j = rp + 1;
@@ -378,19 +364,18 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 	}
 
 	if (j >= n) {
-		out->end = n;
+		out->end_tok = n;
 		return 0;
 	}
 	if (toks->data[j].kind == JP_TK_EOF) {
-		out->end = n;
+		out->end_tok = n;
 		return 0;
 	}
 	if (jp_tok_punct(src, &toks->data[j], ';')) {
-		out->end = j + 1;
+		out->end_tok = j + 1;
 		return 0;
 	}
 	if (jp_is_type_decl_start(src, &toks->data[j])) {
-		/* Skip the whole typedef/aggregate declaration. */
 		size_t i;
 		int depth = 0;
 		for (i = j; i < n; i++) {
@@ -399,18 +384,18 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 				break;
 			if (jp_tok_punct(src, t, '{'))
 				depth++;
-			else if (jp_tok_punct(src, t, '}'))
-				depth--;
-			else if (depth == 0 && jp_tok_punct(src, t, ';')) {
-				out->end = i + 1;
+			else if (jp_tok_punct(src, t, '}')) {
+				if (depth > 0)
+					depth--;
+			} else if (depth == 0 && jp_tok_punct(src, t, ';')) {
+				out->end_tok = i + 1;
 				return 0;
 			}
 		}
-		out->end = n;
+		out->end_tok = n;
 		return 0;
 	}
 
-	/* Find `IDENT (` whose closing `)` is followed by a body or `;`. */
 	for (k = j; k < n; k++) {
 		const jp_token_ty *t = &toks->data[k];
 		size_t nk;
@@ -421,18 +406,18 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 		int found_proto = 0;
 
 		if (t->kind == JP_TK_EOF) {
-			out->end = n;
+			out->end_tok = n;
 			return 0;
 		}
 		if (t->kind == JP_TK_COMMENT || t->kind == JP_TK_PP)
 			continue;
 		if (jp_tok_punct(src, t, ';')) {
-			out->end = k + 1;
+			out->end_tok = k + 1;
 			return 0;
 		}
 		if (jp_tok_punct(src, t, '{')) {
-			size_t rb = jp_match(src, toks, k, '{', '}');
-			out->end = (rb == JP_NPOS) ? n : rb + 1;
+			size_t rb = jp_match_delim(src, toks, k, '{', '}', n);
+			out->end_tok = (rb == JP_NPOS) ? n : rb + 1;
 			return 0;
 		}
 		if (t->kind != JP_TK_IDENT)
@@ -441,9 +426,18 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 		if (nk >= n || !jp_tok_punct(src, &toks->data[nk], '('))
 			continue;
 		lp = nk;
-		rp = jp_match(src, toks, lp, '(', ')');
+		rp = jp_match_delim(src, toks, lp, '(', ')', n);
 		if (rp == JP_NPOS) {
-			out->end = n;
+			size_t p;
+
+			for (p = nk + 1; p < n; p++) {
+				const jp_token_ty *q = &toks->data[p];
+
+				if (q->kind == JP_TK_IDENT &&
+				    jp_is_attr_macro(src + q->start, q->end - q->start))
+					break;
+			}
+			out->end_tok = (p < n) ? p : n;
 			return 0;
 		}
 		for (m = rp + 1; m < n; m++) {
@@ -465,12 +459,12 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 				break;
 		}
 		if (found_body) {
-			size_t rb = jp_match(src, toks, m, '{', '}');
+			size_t rb = jp_match_delim(src, toks, m, '{', '}', n);
 			size_t e;
 			int saw_pp = 0;
 
 			if (rb == JP_NPOS) {
-				out->end = n;
+				out->end_tok = n;
 				return 0;
 			}
 			memset(&out->fn, 0, sizeof(out->fn));
@@ -510,9 +504,9 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 				}
 				break;
 			}
-			out->fn.end_off = (e > rb + 1) ? toks->data[e - 1].end : toks->data[rb].end;
-			out->fn.full.end = out->fn.end_off;
-			out->end = e;
+			out->fn.end_byte = jp_tok_byte_end(toks, e > rb + 1 ? e - 1 : rb);
+			out->fn.full.end = out->fn.end_byte;
+			out->end_tok = e;
 			out->kind = JP_DECL_FUNCTION;
 			return 1;
 		}
@@ -521,13 +515,12 @@ jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_ar
 			out->fn.name_idx = k;
 			out->fn.full.start = toks->data[start].start;
 			out->fn.full.end = toks->data[m].end;
-			out->end = m + 1;
+			out->end_tok = m + 1;
 			return 0;
 		}
-		/* Not a declarator name (e.g. a macro call); resume after its `)`. */
 		k = rp;
 	}
 
-	out->end = n;
+	out->end_tok = n;
 	return 0;
 }

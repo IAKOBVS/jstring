@@ -85,5 +85,88 @@ main(void)
 	RCHECK_EQ(want, strlen("aAB-CDEFG-z"));
 	RCHECK_MEM(dst, "aAB-CDEFG-z", want);
 
+	/* Explicit \0 semantics: a participating group expands, a negative
+	 * group stays a literal pair. A doubled backslash plus a digit is
+	 * entirely literal. */
+	{
+		regmatch_t m[10];
+		init_rm(m);
+		RCHECK_EQ(len_of(m, jstr_literal("\\0"), 10), 8);
+		m[0].rm_so = -1;
+		m[0].rm_eo = -1;
+		RCHECK_EQ(len_of(m, jstr_literal("\\0"), 10), 2);
+		init_rm(m);
+		RCHECK_EQ(len_of(m, jstr_literal("\\\\1"), 10), 3);
+	}
+
+	/* Randomized length/copy symmetry. */
+	{
+		const unsigned char src[17] = "ABCDEFGHIJKLMNOP";
+		unsigned char out[512];
+		rigor_srand(0x5eed1234ull);
+		for (size_t trial = 0; trial < 2000; ++trial) {
+			char tpl[64];
+			size_t tl = 0;
+			const size_t nmatch_choices[3] = { 1, 2, 10 };
+			const size_t nmatch = nmatch_choices[rigor_randn(3)];
+			regmatch_t m[10];
+			init_rm(m);
+			for (size_t i = 0; i < 10; ++i) {
+				if (rigor_randn(4) == 0) {
+					m[i].rm_so = -1;
+					m[i].rm_eo = -1;
+				} else {
+					const size_t a = rigor_randn(16);
+					const size_t b = a + 1 + rigor_randn((size_t)(16 - a));
+					m[i].rm_so = (regoff_t)a;
+					m[i].rm_eo = (regoff_t)b;
+				}
+			}
+			m[0].rm_so = 0;
+			m[0].rm_eo = 8;
+			const size_t ntok = 1 + rigor_randn(8);
+			for (size_t k = 0; k < ntok; ++k) {
+				switch (rigor_randn(6)) {
+				case 0:
+					tpl[tl++] = '\\';
+					tpl[tl++] = (char)('0' + rigor_randn(10));
+					break;
+				case 1:
+					tpl[tl++] = '\\';
+					tpl[tl++] = (char)('x' + rigor_randn(4));
+					break;
+				case 2:
+					tpl[tl++] = '\\';
+					tpl[tl++] = '\\';
+					break;
+				default:
+					tpl[tl++] = (char)('a' + rigor_randn(4));
+					break;
+				}
+			}
+			const int trailing = (int)rigor_randn(2);
+			if (trailing)
+				tpl[tl++] = '\\';
+
+			memset(out, 0xa5, sizeof out);
+			const size_t want = len_of(m, tpl, tl, nmatch);
+			jstr_internal_re_rplcbackrefcpy(m, src, out,
+			                                (const unsigned char *)tpl,
+			                                (const unsigned char *)tpl + tl, nmatch);
+			size_t wrote = 0;
+			while (wrote < sizeof out && out[wrote] != 0xa5u)
+				++wrote;
+			RCHECK(wrote < sizeof out);
+			RCHECK_EQ(out[wrote], 0xa5u);
+			if (!trailing) {
+				RCHECK_EQ(want, wrote);
+			} else {
+				RCHECK_EQ(want, (size_t)-1);
+				RCHECK(wrote > 0);
+				RCHECK_EQ(out[wrote - 1], (unsigned char)'\\');
+			}
+		}
+	}
+
 	return EXIT_SUCCESS;
 }

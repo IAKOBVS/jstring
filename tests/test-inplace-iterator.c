@@ -8,6 +8,7 @@
 #define __STDC_NO_VLA__ 1
 
 #include "test.h"
+#include "rigor.h"
 #include "../include/regex.h"
 
 int
@@ -49,6 +50,31 @@ main(void)
 	test_fill_shrunk(&result, "ababab");
 	(void)jstr_rplcn_len_from(jstr_struct(&result), 0, "ab", 2, "xyz", 3, (size_t)-1);
 	test_expect_true("iterator", "grow reserves enough", result.capacity >= result.size + 1);
+
+	/* Zero-width match at the end with a growing replacement: scan guard
+	 * must re-arm after the preceding zero-width commit and rebase cleanly. */
+	{
+		jstr_re_ty preg;
+		RCHECK(!jstr_re_chkcomp(jstr_re_comp(&preg, "b*", 0)));
+		test_fill_shrunk(&result, "a");
+		RCHECK_EQ(jstr_re_rplcn_len_exec(&preg, jstr_struct(&result), "XYZ", 3, 0, 3), 2);
+		RCHECK_EQ(result.size, sizeof("XYZaXYZ") - 1);
+		RCHECK_MEM(result.data, "XYZaXYZ", result.size);
+		RCHECK_EQ(result.data[result.size], '\0');
+		jstr_re_free(&preg);
+	}
+
+	/* Empty haystack: start_idx == *sz == 0 is a valid scan, not a no-op. */
+	{
+		jstr_re_ty preg;
+		RCHECK(!jstr_re_chkcomp(jstr_re_comp(&preg, "a*", 0)));
+		test_fill_shrunk(&result, "");
+		RCHECK_EQ(jstr_re_rplcn_len_exec(&preg, jstr_struct(&result), "Z", 1, 0, (size_t)-1), 1);
+		RCHECK_EQ(result.size, sizeof("Z") - 1);
+		RCHECK_MEM(result.data, "Z", result.size);
+		RCHECK_EQ(result.data[result.size], '\0');
+		jstr_re_free(&preg);
+	}
 
 	jstr_free_j(&result);
 	return EXIT_SUCCESS;

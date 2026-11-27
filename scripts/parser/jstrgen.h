@@ -1,7 +1,6 @@
 #ifndef JSTRGEN_H
 #define JSTRGEN_H
 
-#include <stdarg.h>
 #include <stddef.h>
 
 /*
@@ -27,6 +26,10 @@ typedef struct jp_str {
 	{                                                                                              \
 		(s), sizeof(s) - 1                                                                         \
 	}
+#define JP_NPOS ((size_t)-1)
+
+typedef size_t jp_tokidx_ty;
+typedef size_t jp_off_ty;
 
 /* ── growable byte buffer ─────────────────────────────────────────────── */
 
@@ -42,7 +45,6 @@ int jp_buf_reserve(jp_buf_ty *b, size_t extra);
 int jp_buf_append(jp_buf_ty *b, const char *s, size_t n);
 int jp_buf_putc(jp_buf_ty *b, char c);
 int jp_buf_putstr(jp_buf_ty *b, jp_str_ty s);
-int jp_buf_printf(jp_buf_ty *b, const char *fmt, ...);
 
 /* ── arena ────────────────────────────────────────────────────────────── */
 
@@ -71,10 +73,9 @@ typedef enum jp_tok_kind {
 
 typedef struct jp_token {
 	jp_tok_kind_ty kind;
-	size_t start;
-	size_t end;
+	jp_off_ty start;
+	jp_off_ty end;
 	unsigned int line;
-	unsigned int col;
 } jp_token_ty;
 
 typedef struct jp_tokens {
@@ -87,6 +88,16 @@ void jp_tokens_init(jp_tokens_ty *t);
 void jp_tokens_free(jp_tokens_ty *t);
 int jp_lex(const char *src, size_t len, jp_tokens_ty *out);
 
+int jp_tok_punct(const char *src, const jp_token_ty *t, char c);
+jp_off_ty jp_tok_byte_end(const jp_tokens_ty *t, size_t tok_idx);
+size_t jp_match_delim(const char *src, const jp_tokens_ty *toks, size_t open_idx, char open,
+                      char close, size_t limit);
+
+int jp_word_eq_n(const char *s, size_t n, const char *word, size_t word_len);
+int jp_byte_prefix(const char *s, size_t n, const char *prefix, size_t prefix_len);
+#define JP_WORD_EQ(s, n, lit) jp_word_eq_n((s), (n), JP_LIT(lit))
+#define JP_PREFIX(s, n, lit) jp_byte_prefix((s), (n), JP_LIT(lit))
+
 /* ── parsed declarations ──────────────────────────────────────────────── */
 
 typedef struct jp_param {
@@ -96,21 +107,20 @@ typedef struct jp_param {
 	int is_ptr_ptr;
 	int is_const;
 	int has_size_t;
-	int is_variadic;
 } jp_param_ty;
 
 typedef struct jp_function {
 	jp_span_ty full; /* whole top-level item */
-	size_t attrs_begin;
-	size_t attrs_end;
-	size_t ret_begin;
-	size_t ret_end;
-	size_t name_idx;
-	size_t lparen_idx;
-	size_t rparen_idx;
-	size_t lbrace_idx;
-	size_t rbrace_idx;
-	size_t end_off; /* insertion offset after any trailing conditionals */
+	jp_tokidx_ty attrs_begin;
+	jp_tokidx_ty attrs_end;
+	jp_tokidx_ty ret_begin;
+	jp_tokidx_ty ret_end;
+	jp_tokidx_ty name_idx;
+	jp_tokidx_ty lparen_idx;
+	jp_tokidx_ty rparen_idx;
+	jp_tokidx_ty lbrace_idx;
+	jp_tokidx_ty rbrace_idx;
+	jp_off_ty end_byte; /* insertion offset after any trailing conditionals */
 	jp_param_ty *params;
 	size_t nparams;
 	int variadic;
@@ -125,7 +135,7 @@ enum {
 typedef struct jp_decl_result {
 	int kind;
 	jp_function_ty fn;
-	size_t end;
+	jp_tokidx_ty end_tok;
 } jp_decl_result_ty;
 
 int jp_parse_function(const char *src, const jp_tokens_ty *toks, size_t start, jp_arena_ty *arena,
@@ -140,7 +150,7 @@ int jp_pp_undef_name(const char *src, const jp_token_ty *tok, jp_span_ty *name);
 /* ── generators ───────────────────────────────────────────────────────── */
 
 int jp_generate(const char *src, size_t len, jp_buf_ty *out);
-int jp_namespace(const char *src, size_t len, jp_buf_ty *out);
+int jp_namespace(const char *src, size_t len, jp_str_ty prefix, jp_buf_ty *out);
 int jp_read_file(const char *path, jp_buf_ty *out);
 
 #endif /* JSTRGEN_H */
