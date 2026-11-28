@@ -12,6 +12,7 @@
 #   --ninja           build with Ninja (default)
 #   --make            build with Make instead of Ninja
 #   --no-parser       skip the parser golden tests
+#   --variant V       run only variant V (v0..v3) and build only its binaries
 #   -h, --help        show this help
 #
 # TEST arguments are substring matches against the generated test key, which
@@ -66,6 +67,7 @@ VERBOSE=0
 DO_BUILD=1
 DO_PARSER=1
 FILTERS=
+VARIANT=
 [ "${JSTR_TEST_SKIP_BUILD:-0}" = 1 ] && DO_BUILD=0
 [ "${JSTR_TEST_SKIP_PARSER:-0}" = 1 ] && DO_PARSER=0
 
@@ -82,6 +84,7 @@ Options:
   --ninja           build with Ninja (default)
   --make            build with Make instead of Ninja
   --no-parser       skip the parser golden tests
+  --variant V       run only variant V (v0..v3) and build only its binaries
   -h, --help        show this help
 
 TEST arguments are substring matches against the generated test key (the
@@ -137,6 +140,15 @@ while [ $# -gt 0 ]; do
 		DO_PARSER=0
 		shift
 		;;
+	--variant)
+		[ $# -ge 2 ] || { echo "test: --variant needs an argument" >&2; exit 2; }
+		VARIANT=$2
+		shift 2
+		;;
+	--variant=*)
+		VARIANT=${1#*=}
+		shift
+		;;
 	-h | --help)
 		usage
 		exit 0
@@ -179,6 +191,14 @@ esac
 case $TIMEOUT_SECS in
 '' | *[!0-9]*)
 	echo "test: invalid timeout: $TIMEOUT_SECS" >&2
+	exit 2
+	;;
+esac
+
+case $VARIANT in
+'' | v0 | v1 | v2 | v3) ;;
+*)
+	echo "test: invalid variant: $VARIANT (expected v0..v3)" >&2
 	exit 2
 	;;
 esac
@@ -227,6 +247,9 @@ make | ninja) ;;
 	;;
 esac
 
+BUILD_TARGET=testbuild
+[ -n "$VARIANT" ] && BUILD_TARGET="testbuild-$VARIANT"
+
 BUILD_MS=0
 if [ "$DO_BUILD" = 1 ]; then
 	build_start=$(now_ms)
@@ -239,12 +262,12 @@ if [ "$DO_BUILD" = 1 ]; then
 			echo 'BUILD FAILED: gen-ninja failed' >&2
 			exit 1
 		}
-		"$NINJA" -j"$JOBS" testbuild || {
+		"$NINJA" -j"$JOBS" "$BUILD_TARGET" || {
 			echo 'BUILD FAILED: test binaries did not compile' >&2
 			exit 1
 		}
 	else
-		$MAKE -j"$JOBS" testbuild || {
+		$MAKE -j"$JOBS" "$BUILD_TARGET" || {
 			echo 'BUILD FAILED: test binaries did not compile' >&2
 			exit 1
 		}
@@ -311,7 +334,12 @@ discover() {
 				prefix=$(printf '%s' "$prefix" | tr '/' '_')
 				;;
 			esac
-			for v in v0 v1 v2 v3; do
+			if [ -n "$VARIANT" ]; then
+				VARLIST=$VARIANT
+			else
+				VARLIST='v0 v1 v2 v3'
+			fi
+			for v in $VARLIST; do
 				bin=$BINDIR/${prefix}_${v}
 				if [ -x "$bin" ]; then
 					printf '%s%s%s%s%s%s%s%s%s\n' "$bin" "$TAB" "${key}_${v}" "$TAB" "$key" "$TAB" "$v"

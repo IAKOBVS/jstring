@@ -492,6 +492,23 @@ jstr_internal_inplace_commit_manual(jstr_internal_inplace_it_ty *it, size_t emit
 	jstr_internal_inplace_leave_staged(it, JSTR_INPLACE_PHASE_SCAN);
 }
 
+static JSTR_ATTR_INLINE void
+jstr_internal_inplace_commit_manual_rebuild(jstr_internal_inplace_it_ty *it, size_t emit_len)
+{
+	if (it->dst != it->src)
+		memmove(it->dst, it->src, it->prefix_len);
+	it->dst += it->prefix_len + emit_len;
+	it->src += it->prefix_len + it->find_len;
+	if (it->zero == JSTR_INPLACE_ZERO_ADVANCE && it->find_len == 0 && it->src < it->end) {
+		*it->dst = *it->src;
+		++it->dst;
+		++it->src;
+	}
+	it->src_e = it->src;
+	it->matched_at_end = (it->src_e == it->end);
+	jstr_internal_inplace_leave_staged(it, JSTR_INPLACE_PHASE_REBUILD);
+}
+
 /**
  * @brief Commit a staged match with an overlap-safe replacement move.
  *
