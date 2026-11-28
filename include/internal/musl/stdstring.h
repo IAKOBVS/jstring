@@ -42,18 +42,29 @@ JSTR_ATTR_ACCESS((__read_only__, 1, 3))
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_memrchr_musl: <purpose>.
+ * @brief jstr_internal_memrchr_musl: Search backwards for the last byte equal
+ *   to c in a bounded buffer.
  *
- * @details <description>.
+ * @details Scans s[0..n) backwards for the last byte equal to (unsigned
+ *   char)c. With JSTR_HAVE_ATTR_MAY_ALIAS it aligns down from the end, uses
+ *   word comparisons, then finishes with a scalar loop.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre When n > 0, s points to at least n readable bytes; n may be zero.
+ * @param s Start of the bounded byte range to search.
+ * @param c Byte value to find, converted to unsigned char.
+ * @param n Number of bytes to search.
+ * @return Pointer to the last matching byte in s[0..n), or NULL when no byte
+ *   matches (including n == 0).
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper only reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; safe for concurrent read-only use and reentrant
+ *   when inputs are not mutated concurrently.
  * @anchor spec_jstr_internal_memrchr_musl
- * @note See header contract and implementation for details.
+ * @note The word-at-a-time path is compiled only with
+ *   JSTR_HAVE_ATTR_MAY_ALIAS; the scalar tail covers the remaining bytes.
  */
 JSTR_FUNC_PURE
 static void *
@@ -95,18 +106,28 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_strcasechrnul_musl: <purpose>.
+ * @brief jstr_internal_strcasechrnul_musl: Find a byte case-insensitively in
+ *   a NUL-terminated string, or its terminator.
  *
- * @details <description>.
+ * @details Scans s forward for the first byte matching jstr_tolower(c) or
+ *   jstr_toupper(c). Word loads are used when JSTR_HAVE_ATTR_MAY_ALIAS is
+ *   available and the scan stops at the terminating NUL.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to a NUL-terminated string readable through its terminator.
+ * @param s NUL-terminated string to search.
+ * @param c Byte value to match case-insensitively.
+ * @return Pointer to the first case-insensitive match, or to the terminating
+ *   NUL when none occurs.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper only reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; safe for concurrent read-only use and reentrant
+ *   when inputs are not mutated concurrently.
  * @anchor spec_jstr_internal_strcasechrnul_musl
- * @note See header contract and implementation for details.
+ * @note A miss is reported by returning the terminator address rather than
+ *   NULL; that address holds the NUL byte.
  */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -145,18 +166,29 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_memcasechr_musl: <purpose>.
+ * @brief jstr_internal_memcasechr_musl: Find a byte case-insensitively in a
+ *   bounded buffer.
  *
- * @details <description>.
+ * @details Scans exactly n bytes of s for the first byte matching
+ *   jstr_tolower(c) or jstr_toupper(c). Word loads are used when available
+ *   and NUL bytes have no special meaning.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre When n > 0, s points to at least n readable bytes; n may be zero.
+ * @param s Start of the bounded byte range to search.
+ * @param c Byte value to match case-insensitively.
+ * @param n Number of bytes to search.
+ * @return Pointer to the first case-insensitive match in s[0..n), or NULL if
+ *   none is found.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper only reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; safe for concurrent read-only use and reentrant
+ *   when inputs are not mutated concurrently.
  * @anchor spec_jstr_internal_memcasechr_musl
- * @note See header contract and implementation for details.
+ * @note Unlike the strcasechrnul variant, this bounded form treats NUL as an
+ *   ordinary byte and returns NULL on a miss.
  */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -200,18 +232,30 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_strnchr_musl: <purpose>.
+ * @brief jstr_internal_strnchr_musl: Find a byte in a string within an
+ *   explicit length limit.
  *
- * @details <description>.
+ * @details Scans at most n bytes of s for c, stopping at the first NUL or the
+ *   length limit. Word comparisons are used when JSTR_HAVE_ATTR_MAY_ALIAS is
+ *   available.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to readable bytes up to the first NUL or n bytes, whichever
+ *   comes first; n may be zero.
+ * @param s String to search.
+ * @param c Byte value to find.
+ * @param n Maximum number of bytes to search.
+ * @return Pointer to the first matching byte before the NUL and within n
+ *   bytes, or NULL.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper only reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; safe for concurrent read-only use and reentrant
+ *   when inputs are not mutated concurrently.
  * @anchor spec_jstr_internal_strnchr_musl
- * @note See header contract and implementation for details.
+ * @note A NUL byte ends the search even when c is zero, so a zero needle byte
+ *   never matches the terminator.
  */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -252,18 +296,30 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_strncasechr_musl: <purpose>.
+ * @brief jstr_internal_strncasechr_musl: Find a byte case-insensitively in a
+ *   string within an explicit length limit.
  *
- * @details <description>.
+ * @details Scans at most n bytes of s for the lowercase or uppercase form of
+ *   c, stopping at the first NUL or the length limit. Word comparisons are
+ *   used when available.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to readable bytes up to the first NUL or n bytes, whichever
+ *   comes first; n may be zero.
+ * @param s String to search.
+ * @param c Byte value to match case-insensitively.
+ * @param n Maximum number of bytes to search.
+ * @return Pointer to the first case-insensitive match before the NUL and
+ *   within n bytes, or NULL.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper only reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; safe for concurrent read-only use and reentrant
+ *   when inputs are not mutated concurrently.
  * @anchor spec_jstr_internal_strncasechr_musl
- * @note See header contract and implementation for details.
+ * @note Case folding uses the internal ASCII jstr_tolower and jstr_toupper
+ *   helpers; the NUL byte remains a hard stop.
  */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -310,18 +366,28 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_memspn_musl: <purpose>.
+ * @brief jstr_internal_memspn_musl: Count leading bytes of a bounded buffer
+ *   that belong to a byte set.
  *
- * @details <description>.
+ * @details Counts leading bytes of s[0..n) found in the NUL-terminated set c.
+ *   A one-byte set uses direct comparison; longer sets build a 256-bit stack
+ *   byteset with BITOP.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre c points to a NUL-terminated byte set and, when n > 0, s points to at
+ *   least n readable bytes.
+ * @param s Start of the bounded byte range to scan.
+ * @param c NUL-terminated set of accepted bytes.
+ * @param n Number of bytes to scan.
+ * @return Number of leading bytes of s[0..n) that occur in c.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper only reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; safe for concurrent read-only use and reentrant
+ *   when inputs are not mutated concurrently.
  * @anchor spec_jstr_internal_memspn_musl
- * @note See header contract and implementation for details.
+ * @note An empty set c returns 0 immediately without reading s.
  */
 JSTR_FUNC_PURE
 static size_t
@@ -356,18 +422,28 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_memcspn_musl: <purpose>.
+ * @brief jstr_internal_memcspn_musl: Count leading bytes of a bounded buffer
+ *   that are absent from a byte set.
  *
- * @details <description>.
+ * @details Counts leading bytes of s[0..n) absent from the NUL-terminated set
+ *   c. A one-byte set uses memchr; longer sets build a 256-bit stack byteset
+ *   with BITOP.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre c points to a NUL-terminated byte set and, when n > 0, s points to at
+ *   least n readable bytes.
+ * @param s Start of the bounded byte range to scan.
+ * @param c NUL-terminated set of excluded bytes.
+ * @param n Number of bytes to scan.
+ * @return Number of leading bytes of s[0..n) that do not occur in c.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper only reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; safe for concurrent read-only use and reentrant
+ *   when inputs are not mutated concurrently.
  * @anchor spec_jstr_internal_memcspn_musl
- * @note See header contract and implementation for details.
+ * @note An empty set c returns the full length n.
  */
 JSTR_FUNC_PURE
 static size_t
@@ -402,18 +478,29 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_memrspn_musl: <purpose>.
+ * @brief jstr_internal_memrspn_musl: Measure the prefix left after trailing
+ *   bytes belonging to a set.
  *
- * @details <description>.
+ * @details Scans backwards from the last byte of s[0..n) while bytes occur in
+ *   the NUL-terminated set c. A one-byte set uses direct comparison; longer
+ *   sets use a stack byteset.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre c points to a NUL-terminated byte set and, when n > 0, s points to at
+ *   least n readable bytes.
+ * @param s Start of the bounded byte range to scan.
+ * @param c NUL-terminated set of trailing bytes.
+ * @param n Number of bytes to scan.
+ * @return Length of the prefix before the trailing run of bytes in c.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper only reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; safe for concurrent read-only use and reentrant
+ *   when inputs are not mutated concurrently.
  * @anchor spec_jstr_internal_memrspn_musl
- * @note See header contract and implementation for details.
+ * @note An empty set or n == 0 yields 0, unlike the forward memcspn variant
+ *   which yields n.
  */
 JSTR_FUNC_PURE
 static size_t
@@ -448,18 +535,29 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_memrcspn_musl: <purpose>.
+ * @brief jstr_internal_memrcspn_musl: Measure the prefix left after trailing
+ *   bytes absent from a set.
  *
- * @details <description>.
+ * @details Scans backwards over s[0..n) while bytes are absent from the
+ *   NUL-terminated set c. A one-byte set delegates to memrchr, the SIMD
+ *   helper, or the musl reverse search; longer sets use a stack byteset.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre c points to a NUL-terminated byte set and, when n > 0, s points to at
+ *   least n readable bytes.
+ * @param s Start of the bounded byte range to scan.
+ * @param c NUL-terminated set of excluded bytes.
+ * @param n Number of bytes to scan.
+ * @return Length of the prefix before the trailing run of bytes not in c.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper only reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; safe for concurrent read-only use and reentrant
+ *   when inputs are not mutated concurrently.
  * @anchor spec_jstr_internal_memrcspn_musl
- * @note See header contract and implementation for details.
+ * @note An empty set yields the full length n; a one-byte set delegates to
+ *   the configured reverse-search implementation.
  */
 JSTR_FUNC_PURE
 static size_t

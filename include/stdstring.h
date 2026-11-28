@@ -366,18 +366,25 @@ jstr_strnlen_loop(const char *s, size_t maxlen) JSTR_NOEXCEPT
  * @return Pointer to one past the last byte written (@p s + @p n).
  */
 /**
- * @brief jstr_mempset: <purpose>.
+ * @brief jstr_mempset: fill a bounded buffer and return the end pointer.
  *
- * @details <description>.
+ * @details Calls memset(s, c, n) and returns a pointer one past the last byte
+ *   written.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to at least n writable bytes when n > 0; n may be zero.
+ * @param s Destination buffer.
+ * @param c Byte value, converted to unsigned char.
+ * @param n Number of bytes to fill.
+ * @return Pointer to s + n, one past the last filled byte.
+ * @post The first n bytes of s equal (unsigned char)c and the returned
+ *   pointer is s + n.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes n bytes into the caller buffer; no allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when callers serialize access to s.
  * @anchor spec_jstr_mempset
- * @note See header contract and implementation for details.
+ * @note The returned pointer is suitable for chained writes but is not
+ *   NUL-terminated.
  */
 JSTR_ATTR_ACCESS((__read_write__, 1, 3))
 JSTR_FUNC
@@ -397,18 +404,26 @@ jstr_mempset(void *s, int c, size_t n) JSTR_NOEXCEPT
  * @return Pointer to one past the last byte written (@p s + @p n).
  */
 /**
- * @brief jstr_stpset_len: <purpose>.
+ * @brief jstr_stpset_len: fill an explicit-length string and return the end
+ *   pointer.
  *
- * @details <description>.
+ * @details Calls memset(s, c, n) and returns a char pointer one past the last
+ *   byte written.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to at least n writable bytes when n > 0; n may be zero.
+ * @param s Destination string buffer.
+ * @param c Byte value, converted to unsigned char.
+ * @param n Number of bytes to fill.
+ * @return Pointer to s + n, one past the last filled byte.
+ * @post The first n bytes of s equal (unsigned char)c and the returned
+ *   pointer is s + n.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes n bytes into the caller buffer; no allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when callers serialize access to s.
  * @anchor spec_jstr_stpset_len
- * @note See header contract and implementation for details.
+ * @note Unlike jstr_stpset this form takes an explicit length and does not
+ *   call strlen.
  */
 JSTR_ATTR_ACCESS((__read_write__, 1, 3))
 JSTR_FUNC
@@ -430,18 +445,24 @@ jstr_stpset_len(char *s, int c, size_t n) JSTR_NOEXCEPT
  * @return Pointer to the terminating NUL of @p s.
  */
 /**
- * @brief jstr_stpset: <purpose>.
+ * @brief jstr_stpset: fill a NUL-terminated string and return its terminator.
  *
- * @details <description>.
+ * @details Measures the string with strlen(s) and delegates to
+ *   jstr_stpset_len, leaving the terminator in place.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s is a non-NULL NUL-terminated writable string.
+ * @param s NUL-terminated string to fill.
+ * @param c Byte value, converted to unsigned char.
+ * @return Pointer to the terminating NUL of s.
+ * @post Every byte before the original terminator equals (unsigned char)c and
+ *   s remains NUL-terminated.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes the content bytes of s through jstr_stpset_len; no allocation or
+ *   I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when callers serialize access to s.
  * @anchor spec_jstr_stpset
- * @note See header contract and implementation for details.
+ * @note Embedded NULs limit the fill because the length comes from strlen(s).
  */
 JSTR_ATTR_ACCESS((__read_write__, 1, 2))
 JSTR_FUNC_VOID
@@ -459,18 +480,22 @@ jstr_stpset(char *s, int c) JSTR_NOEXCEPT
  * @param n  Number of bytes to zero.
  */
 /**
- * @brief jstr_bzero: <purpose>.
+ * @brief jstr_bzero: zero a bounded buffer.
  *
- * @details <description>.
+ * @details Calls memset(s, 0, n) and returns no value.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to at least n writable bytes when n > 0; n may be zero.
+ * @param s Destination buffer.
+ * @param n Number of bytes to zero.
+ * @return None.
+ * @post The first n bytes of s are zero and bytes beyond n are unchanged.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes n zero bytes into the caller buffer; no allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when callers serialize access to s.
  * @anchor spec_jstr_bzero
- * @note See header contract and implementation for details.
+ * @note Unlike jstr_strzero this form zeroes exactly n bytes, including any
+ *   embedded NUL positions.
  */
 JSTR_ATTR_ACCESS((__read_write__, 1, 2))
 JSTR_FUNC_VOID
@@ -488,18 +513,22 @@ jstr_bzero(void *s, size_t n) JSTR_NOEXCEPT
  * @param s  Destination string; must be non-null.
  */
 /**
- * @brief jstr_strzero: <purpose>.
+ * @brief jstr_strzero: zero a string content while keeping its terminator.
  *
- * @details <description>.
+ * @details Calls memset(s, 0, strlen(s)); only bytes before the terminating
+ *   NUL are overwritten.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s is a non-NULL NUL-terminated writable string.
+ * @param s NUL-terminated string to zero.
+ * @return None.
+ * @post Every byte before the terminator is zero and the NUL remains at its
+ *   original offset.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes the content bytes of s; no allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when callers serialize access to s.
  * @anchor spec_jstr_strzero
- * @note See header contract and implementation for details.
+ * @note Bytes beyond the terminating NUL are untouched.
  */
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE
@@ -541,18 +570,28 @@ jstr_stpzero(char *s) JSTR_NOEXCEPT
  * @return Pointer to the first matching byte, or NULL if not found.
  */
 /**
- * @brief jstr_memnchr: <purpose>.
+ * @brief jstr_memnchr: find a byte within the smaller of two lengths.
  *
- * @details <description>.
+ * @details Calls memchr(s, c, JSTR_MIN(n, sz)), so the search never reads
+ *   more than the buffer size sz or the caller limit n.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to at least sz readable bytes when sz > 0; sz and n may be
+ *   zero.
+ * @param s Buffer to search.
+ * @param c Byte value, converted to unsigned char.
+ * @param sz Size of the readable buffer.
+ * @param n Maximum number of bytes to search.
+ * @return Pointer to the first matching byte, or NULL when none is found.
+ * @post No buffer bytes are modified and the search stays within min(sz, n)
+ *   bytes.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads the buffer and returns a pointer.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when the input buffer is not mutated
+ *   concurrently.
  * @anchor spec_jstr_memnchr
- * @note See header contract and implementation for details.
+ * @note The sz bound wins when n is larger, so a caller-supplied oversized n
+ *   cannot cause an over-read.
  */
 JSTR_ATTR_ACCESS((__read_only__, 1, 3))
 JSTR_FUNC_PURE
@@ -574,18 +613,30 @@ jstr_memnchr(const void *s, int c, size_t sz, size_t n) JSTR_NOEXCEPT
  * @return Pointer to the first matching byte, or NULL if not found.
  */
 /**
- * @brief jstr_strnchr_len: <purpose>.
+ * @brief jstr_strnchr_len: find a byte in a string with size and count
+ *   bounds.
  *
- * @details <description>.
+ * @details Delegates to jstr_memnchr(s, c, sz, n), which searches only the
+ *   first min(sz, n) bytes; embedded NULs are treated as ordinary bytes.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to at least sz readable bytes when sz > 0; sz and n may be
+ *   zero.
+ * @param s String buffer to search.
+ * @param c Byte value, converted to unsigned char.
+ * @param sz Size of the readable buffer.
+ * @param n Maximum number of bytes to search.
+ * @return Pointer to the first matching byte, or NULL when none is found.
+ * @post No buffer bytes are modified and the result stays within min(sz, n)
+ *   bytes.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads the buffer through jstr_memnchr and returns a
+ *   pointer.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when the input buffer is not mutated
+ *   concurrently.
  * @anchor spec_jstr_strnchr_len
- * @note See header contract and implementation for details.
+ * @note The _len suffix names the buffer size; the effective search length is
+ *   min(sz, n).
  */
 JSTR_FUNC_PURE
 static JSTR_ATTR_INLINE
@@ -631,18 +682,28 @@ jstr_mempcpy(void *R dst, const void *R src, size_t sz) JSTR_NOEXCEPT
  * @return Pointer to one past the last byte written (@p dst + @p n).
  */
 /**
- * @brief jstr_mempmove: <purpose>.
+ * @brief jstr_mempmove: move a bounded byte range and return the end pointer.
  *
- * @details <description>.
+ * @details Calls memmove(dst, src, n) and returns a pointer one past the last
+ *   byte written, so overlapping ranges are handled safely.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre dst and src are valid for n bytes and dst has room for the move; n may
+ *   be zero.
+ * @param dst Destination buffer receiving the bytes.
+ * @param src Source buffer, which may overlap dst.
+ * @param n Number of bytes to move.
+ * @return Pointer to dst + n, one past the last byte written.
+ * @post The destination holds a copy of the source range and the returned
+ *   pointer is dst + n.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes n bytes into the caller buffer through memmove; no allocation or
+ *   I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when callers serialize access to dst
+ *   and src.
  * @anchor spec_jstr_mempmove
- * @note See header contract and implementation for details.
+ * @note The returned pointer is not NUL-terminated; jstr_strmove_len adds the
+ *   terminator when one is needed.
  */
 JSTR_ATTR_ACCESS((__write_only__, 1, 3))
 JSTR_FUNC
@@ -664,18 +725,27 @@ jstr_mempmove(void *dst, const void *src, size_t n) JSTR_NOEXCEPT
  * @param n    Number of bytes to copy.
  */
 /**
- * @brief jstr_strmove_len: <purpose>.
+ * @brief jstr_strmove_len: move a bounded string and append a terminator.
  *
- * @details <description>.
+ * @details Writes a NUL at the pointer returned by jstr_mempmove(dst, src,
+ *   n), so the destination holds exactly n copied bytes followed by a
+ *   terminator.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre dst has at least n + 1 writable bytes and src is readable for n bytes;
+ *   n may be zero.
+ * @param dst Destination buffer receiving the string and NUL.
+ * @param src Source buffer, which may overlap dst.
+ * @param n Number of bytes to copy.
+ * @return None.
+ * @post dst[0..n) holds the copied bytes and dst[n] is the NUL terminator.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes n + 1 bytes into dst through jstr_mempmove and a direct store.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when callers serialize access to dst
+ *   and src.
  * @anchor spec_jstr_strmove_len
- * @note See header contract and implementation for details.
+ * @note The extra terminator byte is why the destination must have room for n
+ *   + 1 bytes.
  */
 JSTR_ATTR_ACCESS((__write_only__, 1, 3))
 JSTR_FUNC_VOID

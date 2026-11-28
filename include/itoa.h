@@ -30,18 +30,23 @@ JSTR_INTERNAL_BEGIN_DECLS
  * @note This is an internal helper; @p d is assumed to be < 36.
  */
 /**
- * @brief jstr_internal_itoa_digit: <purpose>.
+ * @brief jstr_internal_itoa_digit: render one base-N digit.
  *
- * @details <description>.
+ * @details Returns '0' through '9' for values below 10 and 'a' through 'z'
+ *   for values 10 through 35 by adding the appropriate character offset to d.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre d is less than 36 so the result is a lowercase alphanumeric character.
+ * @param d Digit value in the range [0, base-1] with base <= 36.
+ * @return The character representing d: '0'-'9' for 0-9 or 'a'-'z' for 10-35.
+ * @post No caller-owned object or global state is modified.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads only its scalar input.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   Safe for concurrent use; the helper has no mutable state, allocation, or
+ *   I/O and is reentrant.
  * @anchor spec_jstr_internal_itoa_digit
- * @note See header contract and implementation for details.
+ * @note Values 36 and above are outside the helper's accepted domain and
+ *   would produce characters past 'z'.
  */
 JSTR_FUNC
 static char

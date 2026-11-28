@@ -244,18 +244,30 @@ typedef struct jstr_re_ty {
  * @note Internal helper; not part of the public jstr API.
  */
 /**
- * @brief jstr_internal_re_inplace_scan_guard: <purpose>.
+ * @brief jstr_internal_re_inplace_scan_guard: decide whether an in-place
+ *   regex scan should stop.
  *
- * @details <description>.
+ * @details Computes (it->src_e == it->end), stores that flag in
+ *   *matched_at_end, and returns a break signal when the scan reached the end
+ *   without a zero-length match or the source end moved past the window end.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre it and matched_at_end are non-NULL and it was initialized by
+ *   jstr_internal_inplace_init.
+ * @param it In-place iterator whose src_e, end, and prev_zero fields are
+ *   read.
+ * @param matched_at_end Non-NULL output receiving the at-end flag.
+ * @return Non-zero to break the scan loop; zero to continue.
+ * @post *matched_at_end holds (it->src_e == it->end); no other object is
+ *   modified.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes only *matched_at_end; no allocation, regex call, or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No internal locks or static mutable state; reentrant when the caller owns
+ *   it and matched_at_end. No allocation, regex calls, or stderr output, so
+ *   it introduces no async-signal-safety restriction of its own.
  * @anchor spec_jstr_internal_re_inplace_scan_guard
- * @note See header contract and implementation for details.
+ * @note A zero-length match at the end keeps prev_zero set and does not break
+ *   the scan.
  */
 static JSTR_ATTR_INLINE int
 jstr_internal_re_inplace_scan_guard(const jstr_internal_inplace_it_ty *it, int *matched_at_end)
@@ -292,18 +304,31 @@ jstr_internal_re_inplace_scan_guard(const jstr_internal_inplace_it_ty *it, int *
  * @note Internal helper; not part of the public jstr API.
  */
 /**
- * @brief jstr_internal_re_inplace_eflags: <purpose>.
+ * @brief jstr_internal_re_inplace_eflags: combine execution flags with
+ *   NOTBOL.
  *
- * @details <description>.
+ * @details Returns eflags ORed with IS_NOTBOL(s, JSTR_DIFF(it->src_e, s),
+ *   preg->cflags), so a scan that no longer starts at the buffer beginning
+ *   reports a non-beginning-of-line condition.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre it, s, and preg are non-NULL, preg->cflags came from a successful
+ *   jstr_re_comp, and s is the base of the buffer backing it.
+ * @param it In-place iterator whose src_e supplies the byte offset.
+ * @param s Base address of the haystack buffer.
+ * @param preg Compiled regex whose cflags select newline-aware NOTBOL.
+ * @param eflags Callers original execution flags.
+ * @return The caller flags ORed with the computed NOTBOL condition.
+ * @post No caller-owned object is modified; ownership stays with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads it, s, and preg->cflags and writes only its return
+ *   value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No internal locks or static mutable state; reentrant when the caller owns
+ *   it, s, and preg. No allocation, regex calls, or stderr output, so it
+ *   introduces no async-signal-safety restriction of its own.
  * @anchor spec_jstr_internal_re_inplace_eflags
- * @note See header contract and implementation for details.
+ * @note The offset is measured from s to it->src_e, so the NOTBOL decision
+ *   follows the iterator rather than the original buffer start.
  */
 static JSTR_ATTR_INLINE int
 jstr_internal_re_inplace_eflags(const jstr_internal_inplace_it_ty *it, const char *s, const jstr_re_ty *preg, int eflags)
@@ -379,18 +404,33 @@ jstr_re_free(jstr_re_ty *preg) JSTR_NOEXCEPT
  * @note Internal helper; `preg` and `fmt` must be non-NULL.
  */
 /**
- * @brief jstr_re_verr: <purpose>.
+ * @brief jstr_re_verr: print a POSIX regex error to stderr.
  *
- * @details <description>.
+ * @details Calls regerror into a 128-byte stack buffer, writes the POSIX
+ *   regex prefix with fprintf, then writes the caller-supplied message with
+ *   vfprintf. Returns 0 only when both writes succeed.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre errcode is a POSIX regex error code, preg and fmt are non-NULL, and
+ *   args is a va_list positioned at the first format argument.
+ * @param errcode Regex error code passed to regerror.
+ * @param preg Compiled regex whose error text is rendered.
+ * @param fmt printf-style format string for the caller message.
+ * @param args Variadic argument list consumed by vfprintf.
+ * @return 0 on success; -1 when either stdio write fails.
+ * @post The formatted message has been written to stderr on success, or not
+ *   at all on an early failure; no caller-owned object is modified.
  * @par Side Effects:
- *   <none or describe>.
+ *   Calls regerror into a stack buffer and writes to stderr with fprintf and
+ *   vfprintf; errno may be set by stdio or regerror. No allocation or process
+ *   exit.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No internal locks or static mutable state; reentrant when the caller owns
+ *   preg and fmt. Stdio locks the stream per call, but callers should
+ *   serialize stderr writes to avoid interleaved output. Not
+ *   async-signal-safe.
  * @anchor spec_jstr_re_verr
- * @note See header contract and implementation for details.
+ * @note A negative prefix write aborts immediately; a zero or negative
+ *   vfprintf result is also reported as -1.
  */
 JSTR_FUNC_VOID
 JSTR_ATTR_COLD
@@ -1049,16 +1089,15 @@ jstr_re_rmn_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size
 			const size_t find_len = (size_t)(rm.rm_eo - rm.rm_so);
 			jstr_internal_inplace_stage(&it, it.src_e + rm.rm_so, find_len);
 			jstr_internal_inplace_commit_manual(&it, 0);
-			--it.n;
-			++it.changed;
+			jstr_internal_inplace_consumed(&it, 1);
 			if (matched_at_end)
 				break;
-			it.prev_zero = (find_len == 0);
 			if (!it.n)
 				break;
 		} else if (ret == JSTR_RE_RET_NOMATCH) {
 			break;
 		} else {
+			jstr_internal_inplace_mark_error(&it);
 			JSTR_RE_RETURN_ERR(ret, preg);
 		}
 	}
@@ -1451,8 +1490,22 @@ jstr_internal_re_rplcbackrefstrlen(const regmatch_t *R rm, const unsigned char *
 		const int d = jstr_internal_re_rplcbackrefdigit(rplc, rplc_e, rm, nmatch);
 		if (jstr_unlikely(d == -1))
 			return (size_t)-1;
-		if (d >= 0)
-			rplc_len += (size_t)(rm[d].rm_eo - rm[d].rm_so - 2);
+		if (d >= 0) {
+			if (jstr_unlikely(rm[d].rm_eo < rm[d].rm_so))
+				return (size_t)-1;
+			const size_t group_len = (size_t)(rm[d].rm_eo - rm[d].rm_so);
+			if (group_len >= 2) {
+				const size_t add = group_len - 2;
+				if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(rplc_len, add)))
+					return (size_t)-1;
+				rplc_len += add;
+			} else {
+				const size_t sub = 2 - group_len;
+				if (jstr_unlikely(rplc_len < sub))
+					return (size_t)-1;
+				rplc_len -= sub;
+			}
+		}
 	}
 	return rplc_len;
 }
@@ -1710,10 +1763,21 @@ check:
 	}
 	regmatch_t rm[JSTR_RE_NMATCH_MAX];
 	jstr_internal_inplace_it_ty it;
+	if (jstr_unlikely(JSTR_SIZE_MUL_OVERFLOWS(*sz, 2))) {
+		const int err = JSTR_RE_RET_ESPACE;
+		JSTR_RE_RETURN_ERR(err, preg);
+	}
+	const size_t initial_cap_base = *sz * 2;
+	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(initial_cap_base, 2))) {
+		const int err = JSTR_RE_RET_ESPACE;
+		JSTR_RE_RETURN_ERR(err, preg);
+	}
+	const size_t initial_cap = initial_cap_base + 2;
 	jstr_internal_inplace_init(&it, *s, sz, cap, start_idx, n, JSTR_INPLACE_ZERO_ADVANCE);
-	const size_t initial_cap = *sz * 2 + 2;
+	jstr_internal_inplace_mark_grow(&it);
 	if (jstr_chk(jstr_reserve(s, sz, cap, initial_cap))) {
 		const int err = JSTR_RE_RET_ESPACE;
+		jstr_internal_inplace_mark_error(&it);
 		JSTR_RE_RETURN_ERR(err, preg);
 	}
 	memmove(*s + *sz + 1, *s, *sz);
@@ -1723,6 +1787,7 @@ check:
 	it.src = *s;
 	it.src_e = *s + start_idx;
 	it.end = *s + *sz;
+	jstr_internal_inplace_mark_rebuild(&it);
 	for (;;) {
 		int matched_at_end;
 		if (jstr_internal_re_inplace_scan_guard(&it, &matched_at_end))
@@ -1736,20 +1801,36 @@ check:
 				emit_len = jstr_internal_re_rplcbackrefstrlen(rm, rplc_backref1, rplc_backref1_e, rplc_len NMATCH_ARG);
 				if (jstr_unlikely(emit_len == (size_t)-1)) {
 					ret = JSTR_RE_RET_ESPACE;
+					jstr_internal_inplace_mark_error(&it);
 					JSTR_RE_RETURN_ERR(ret, preg);
 				}
 			} else {
 				emit_len = rplc_len;
 			}
-			size_t need = JSTR_DIFF(it.dst, *s) + JSTR_DIFF(it.end, it.src) + 2;
-			if (emit_len > find_len)
-				need += emit_len - find_len;
+			const size_t dst_off = JSTR_DIFF(it.dst, *s);
+			const size_t tail_len = JSTR_DIFF(it.end, it.src);
+			if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(dst_off, tail_len) || JSTR_SIZE_ADD_OVERFLOWS(dst_off + tail_len, 2))) {
+				ret = JSTR_RE_RET_ESPACE;
+				jstr_internal_inplace_mark_error(&it);
+				JSTR_RE_RETURN_ERR(ret, preg);
+			}
+			size_t need = dst_off + tail_len + 2;
+			if (emit_len > find_len) {
+				const size_t extra = emit_len - find_len;
+				if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(need, extra))) {
+					ret = JSTR_RE_RET_ESPACE;
+					jstr_internal_inplace_mark_error(&it);
+					JSTR_RE_RETURN_ERR(ret, preg);
+				}
+				need += extra;
+			}
 			if (jstr_unlikely(*cap < need)) {
 				const uintptr_t old_base = (uintptr_t)*s;
 				const size_t saved_sz = *sz;
 				*sz = JSTR_DIFF(it.dst, *s);
 				if (jstr_chk(jstr_reserve(s, sz, cap, need))) {
 					ret = JSTR_RE_RET_ESPACE;
+					jstr_internal_inplace_mark_error(&it);
 					JSTR_RE_RETURN_ERR(ret, preg);
 				}
 				*sz = saved_sz;
@@ -1757,6 +1838,7 @@ check:
 				jstr_internal_inplace_rebase(&it, old_base);
 				dst_s = it.dst_base;
 			}
+			jstr_internal_inplace_mark_rebuild(&it);
 			jstr_internal_inplace_stage(&it, it.src_e + rm[0].rm_so, find_len);
 			const size_t prefix = it.prefix_len;
 			if (prefix)
@@ -1768,19 +1850,19 @@ check:
 				(void)emitted;
 			}
 			jstr_internal_inplace_commit_manual(&it, emit_len);
-			--it.n;
-			++it.changed;
+			jstr_internal_inplace_consumed(&it, 1);
 			if (matched_at_end)
 				break;
-			it.prev_zero = (find_len == 0);
 			if (!it.n)
 				break;
 		} else if (ret == JSTR_RE_RET_NOMATCH) {
 			break;
 		} else {
+			jstr_internal_inplace_mark_error(&it);
 			JSTR_RE_RETURN_ERR(ret, preg);
 		}
 	}
+	jstr_internal_inplace_mark_done(&it);
 	*sz = JSTR_DIFF(jstr_mempmove(it.dst, it.src, JSTR_DIFF(it.end, it.src)), dst_s);
 	jstr_strmove_len(*s, dst_s, *sz);
 	return (jstr_re_off_ty)it.changed;

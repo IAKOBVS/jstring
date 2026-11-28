@@ -55,18 +55,25 @@ typedef struct jstr_twoway_ty {
 
 /** @brief Set two-way needle length. */
 /**
- * @brief jstr_twoway_set_len: <purpose>.
+ * @brief jstr_twoway_set_len: store the needle length in Two-Way state.
  *
- * @details <description>.
+ * @details Casts the opaque public state pointer to the internal Two-Way
+ *   layout and assigns len to its needle_len field.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre t points to writable Two-Way state storage.
+ * @param t Two-Way state object to update.
+ * @param len Needle length to store.
+ * @return None.
+ * @post The internal needle_len field of *t equals len; no other field is
+ *   changed.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes the needle_len member through the internal struct view; no
+ *   allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; the caller must serialize access to t.
  * @anchor spec_jstr_twoway_set_len
- * @note See header contract and implementation for details.
+ * @note The public struct is opaque, so this helper is the supported way to
+ *   set the stored length.
  */
 static JSTR_ATTR_INLINE void
 jstr_twoway_set_len(jstr_twoway_ty *t, size_t len)
@@ -76,18 +83,23 @@ jstr_twoway_set_len(jstr_twoway_ty *t, size_t len)
 
 /** @brief Get two-way needle length. */
 /**
- * @brief jstr_twoway_get_len: <purpose>.
+ * @brief jstr_twoway_get_len: read the stored needle length.
  *
- * @details <description>.
+ * @details Casts the opaque public state pointer to the internal Two-Way
+ *   layout and returns its needle_len field.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre t points to initialized Two-Way state storage.
+ * @param t Two-Way state object to read.
+ * @return The stored needle length.
+ * @post No field of *t and no global state is modified.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads one field through the internal struct view.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; safe for concurrent readers when callers do not
+ *   mutate t.
  * @anchor spec_jstr_twoway_get_len
- * @note See header contract and implementation for details.
+ * @note The stored value is returned verbatim; no validation of the length is
+ *   performed.
  */
 static JSTR_ATTR_INLINE
 size_t
