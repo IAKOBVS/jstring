@@ -1826,14 +1826,11 @@ check:
 			}
 			if (jstr_unlikely(*cap < need)) {
 				const uintptr_t old_base = (uintptr_t)*s;
-				const size_t saved_sz = *sz;
-				*sz = JSTR_DIFF(it.dst, *s);
 				if (jstr_chk(jstr_reserve(s, sz, cap, need))) {
 					ret = JSTR_RE_RET_ESPACE;
 					jstr_internal_inplace_mark_error(&it);
 					JSTR_RE_RETURN_ERR(ret, preg);
 				}
-				*sz = saved_sz;
 				it.base = *s;
 				jstr_internal_inplace_rebase(&it, old_base);
 				dst_s = it.dst_base;
@@ -1849,7 +1846,7 @@ check:
 				char *emitted = (char *)jstr_mempcpy(it.dst + prefix, rplc, rplc_len);
 				(void)emitted;
 			}
-			jstr_internal_inplace_commit_manual(&it, emit_len);
+			jstr_internal_inplace_commit_manual_rebuild(&it, emit_len);
 			jstr_internal_inplace_consumed(&it, 1);
 			if (matched_at_end)
 				break;

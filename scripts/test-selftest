@@ -244,6 +244,31 @@ else
 	printf '%s\n' "$out"
 fi
 
+# ─── 13. --variant restricts the run to one variant ───
+B=$TMP/variant
+for v in v0 v1 v2 v3; do
+	passsuite "$B" root "$v"
+done
+out=$(run "$B" "$TMP/variant-logs" --variant v0 test-strchr)
+rc=$?
+if [ "$rc" -eq 0 ] && [ "$(count "$out" '^PASS')" -eq 1 ] &&
+	printf '%s\n' "$out" | grep -q '^PASS: test-strchr \[fast\]'; then
+	ok '--variant runs a single variant'
+else
+	bad "--variant (rc=$rc, output follows)"
+	printf '%s\n' "$out"
+fi
+
+# ─── 14. invalid --variant is rejected ───
+out=$(run "$TMP/pass" "$TMP/pass-logs" --variant v9 test-strchr)
+rc=$?
+if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -q 'invalid variant'; then
+	ok 'invalid --variant is rejected'
+else
+	bad "invalid --variant (rc=$rc, output follows)"
+	printf '%s\n' "$out"
+fi
+
 if [ "$fails" -eq 0 ]; then
 	echo 'runner selftest: OK'
 	exit 0

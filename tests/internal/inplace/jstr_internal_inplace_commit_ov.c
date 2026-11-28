@@ -58,5 +58,23 @@ main(void)
 		assert(it.src == move + 4);
 	}
 
+	{
+		char zero[16] = "abc";
+		size_t zsz = 3;
+		size_t zcap = sizeof(zero);
+		jstr_internal_inplace_init(&it, zero, &zsz, &zcap, 0, 3, JSTR_INPLACE_ZERO_ADVANCE);
+		it.dst = zero + 8;
+		it.src = zero;
+		it.src_e = zero + 1;
+		jstr_internal_inplace_stage(&it, zero + 1, 0);
+		jstr_internal_inplace_commit_ov(&it, "Z", 1);
+		assert(zero[8] == 'a');
+		assert(zero[9] == 'Z');
+		assert(it.dst == zero + 10);
+		assert(it.src == zero + 1);
+		assert(it.src_e == it.src);
+		assert(it.matched_at_end == 0);
+	}
+
 	return EXIT_SUCCESS;
 }

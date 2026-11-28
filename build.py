@@ -543,6 +543,9 @@ def emit_config(
     w("")
     testbuild_name = "testbuild" if not p else p.rstrip("_") + "-testbuild"
     w(f"build {testbuild_name}: phony %s" % " ".join(testbins))
+    for name, _, _ in TEST_VARIANTS:
+        variant_bins = [b for b in testbins if b.endswith("_" + name)]
+        w(f"build {testbuild_name}-{name}: phony %s" % " ".join(variant_bins))
 
 
 def emit_nosimd(w: Callable[[str], None], src: Sources, cc: str) -> None:

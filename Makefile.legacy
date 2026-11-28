@@ -272,7 +272,7 @@ endef
 # Test rules and the thousands of test dependency files are only needed when
 # building tests. The recursive run-only make (goals run-*) skips both, so it
 # doesn't reparse 3,500+ .d files just to launch already-built binaries.
-TEST_BUILD_GOALS := $(filter test testbuild,$(MAKECMDGOALS))
+TEST_BUILD_GOALS := $(filter test testbuild testbuild-%,$(MAKECMDGOALS))
 TEST_RUN_GOALS   := $(filter test run-%,$(MAKECMDGOALS))
 
 ifneq ($(TEST_BUILD_GOALS),)
@@ -362,6 +362,10 @@ doc-check:
 
 # Build all test variant binaries incrementally (does not run them).
 testbuild: headers $(LIB) $(TESTBINS) $(SUITEBINS)
+
+# Opt-in dev path: build only one variant's binaries (see scripts/test --variant).
+$(foreach v,$(TVARS),$(eval .PHONY: testbuild-$(v)))
+$(foreach v,$(TVARS),$(eval testbuild-$(v): headers $(LIB) $(filter %_$(v),$(TESTBINS)) $(filter %_$(v),$(SUITEBINS))))
 
 # Compile and run a single test (used by scripts/test1).
 #   make test1 SRC=tests/foo.c [TMPDIR=/tmp] [FLAGS="..."]

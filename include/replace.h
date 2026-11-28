@@ -101,6 +101,8 @@ jstr_ret_ty
 jstr_insert_len(char *R *R s, size_t *R sz, size_t *R cap, size_t at, const char *R src, size_t src_len) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
+	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(*sz, src_len) || JSTR_SIZE_ADD_OVERFLOWS(*sz + src_len, 1)))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + src_len + 1)))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	jstr_insert_unsafe(*s, *sz, at, src, src_len);
@@ -150,12 +152,17 @@ jstr_rplcat_len(char *R *R s, size_t *R sz, size_t *R cap, size_t at, const char
 #	ifdef JSTR_IMPLEMENTATION
 {
 	size_t old_len = *sz;
-	if (jstr_chk(jstr_reserve(s, sz, cap, old_len + rplc_len - find_len + 1)))
+	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(old_len, rplc_len) || find_len > old_len + rplc_len))
+		JSTR_RETURN_ERR_P(NULL);
+	const size_t new_len = old_len + rplc_len - find_len;
+	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(new_len, 1)))
+		JSTR_RETURN_ERR_P(NULL);
+	if (jstr_chk(jstr_reserve(s, sz, cap, new_len + 1)))
 		JSTR_RETURN_ERR_P(NULL);
 	char *buffer = *s;
 	if (jstr_likely(rplc_len != find_len))
 		jstr_strmove_len(buffer + at + rplc_len, buffer + at + find_len, old_len - (at + find_len));
-	*sz = old_len + rplc_len - find_len;
+	*sz = new_len;
 	return (char *)jstr_mempcpy(buffer + at, rplc, rplc_len);
 }
 #	else
@@ -253,7 +260,11 @@ jstr_insertafterallchr_len(char *R *R s, size_t *R sz, size_t *R cap, int c, con
 	for (const char *p = *s; (p = (const char *)memchr(p, c, (size_t)JSTR_DIFF(*s + *sz, p))) != NULL; ++cnt, ++p) {}
 	if (jstr_unlikely(cnt == 0))
 		return JSTR_RET_SUCC;
+	if (jstr_unlikely(JSTR_SIZE_MUL_OVERFLOWS(cnt, src_len) || JSTR_SIZE_ADD_OVERFLOWS(*sz, cnt * src_len)))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	const size_t new_sz = *sz + cnt * src_len;
+	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(new_sz, 1)))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	if (jstr_chk(jstr_reservealways(s, sz, cap, new_sz + 1)))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	char *R S = *s;
@@ -389,7 +400,13 @@ jstr_insertafterall_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R
 		p += find_len;
 	if (jstr_unlikely(cnt == 0))
 		return JSTR_RET_SUCC;
+	if (jstr_unlikely(JSTR_SIZE_MUL_OVERFLOWS(cnt, src_len) || JSTR_SIZE_ADD_OVERFLOWS(*sz, cnt * src_len)))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
+	if (jstr_unlikely(JSTR_SIZE_MUL_OVERFLOWS(cnt, sizeof(size_t))))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	const size_t new_sz = *sz + cnt * src_len;
+	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(new_sz, 1)))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	if (jstr_chk(jstr_reservealways(s, sz, cap, new_sz + 1)))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	char *R S = *s;
@@ -751,17 +768,15 @@ jstr_rmallspn_from(char *R s, size_t *R sz, size_t start_idx, const char *R reje
 	jstr_internal_inplace_init(&it, s, sz, NULL, start_idx, (size_t)-1, JSTR_INPLACE_ZERO_NOOP);
 	if (jstr_unlikely(*it.src_e == '\0') || !(*(it.src_e += strcspn(it.src_e, reject))))
 		return 0;
-	const char *m = it.src_e;
-	size_t find_len = strspn(m, reject);
+	size_t find_len = strspn(it.src_e, reject);
 	it.changed = find_len;
 	for (;;) {
-		jstr_internal_inplace_stage(&it, m, find_len);
+		jstr_internal_inplace_stage(&it, it.src_e, find_len);
 		jstr_internal_inplace_commit(&it, NULL, 0);
 		if (!*it.src_e || !*(it.src_e += strcspn(it.src_e, reject)))
 			break;
-		m = it.src_e;
-		find_len = strspn(m, reject);
-		it.changed += find_len;
+		find_len = strspn(it.src_e, reject);
+		jstr_internal_inplace_consumed(&it, find_len);
 	}
 	return jstr_internal_inplace_finalize(&it);
 }
@@ -844,15 +859,12 @@ jstr_rmnchr_len_from(char *R s, size_t *R sz, size_t start_idx, int c, size_t n)
 	jstr_internal_inplace_init(&it, s, sz, NULL, start_idx, n, JSTR_INPLACE_ZERO_NOOP);
 	if (jstr_unlikely(n == 0) || jstr_unlikely(*it.src_e == '\0') || !(it.src_e = (char *)memchr(it.src_e, c, JSTR_DIFF(end, it.src_e))))
 		return 0;
-	const char *m = it.src_e;
 	for (;;) {
-		jstr_internal_inplace_stage(&it, m, 1);
+		jstr_internal_inplace_stage(&it, it.src_e, 1);
 		jstr_internal_inplace_commit(&it, NULL, 0);
-		--it.n;
-		++it.changed;
+		jstr_internal_inplace_consumed(&it, 1);
 		if (!it.n || !(it.src_e = (char *)memchr(it.src_e, c, JSTR_DIFF(end, it.src_e))))
 			break;
-		m = it.src_e;
 	}
 	return jstr_internal_inplace_finalize(&it);
 }
@@ -1005,15 +1017,12 @@ jstr_rmnchr_from(char *R s, size_t *R sz, size_t start_idx, int c, size_t n) JST
 	jstr_internal_inplace_init(&it, s, sz, NULL, start_idx, n, JSTR_INPLACE_ZERO_NOOP);
 	if (jstr_unlikely(n == 0) || jstr_unlikely(*it.src_e == '\0') || !*(it.src_e = jstr_strchrnul((char *)it.src_e, c)))
 		return 0;
-	const char *m = it.src_e;
 	for (;;) {
-		jstr_internal_inplace_stage(&it, m, 1);
+		jstr_internal_inplace_stage(&it, it.src_e, 1);
 		jstr_internal_inplace_commit(&it, NULL, 0);
-		--it.n;
-		++it.changed;
+		jstr_internal_inplace_consumed(&it, 1);
 		if (!it.n || !*(it.src_e = jstr_strchrnul((char *)it.src_e, c)))
 			break;
-		m = it.src_e;
 	}
 	return jstr_internal_inplace_finalize(&it);
 }
@@ -1307,14 +1316,12 @@ jstr_stripspn_from(char *R s, size_t *R sz, size_t start_idx, const char *R reje
 	jstr_internal_inplace_init(&it, s, sz, NULL, start_idx, (size_t)-1, JSTR_INPLACE_ZERO_NOOP);
 	if (jstr_unlikely(*it.src_e == '\0') || !*(it.src_e += strcspn(it.src_e, reject)))
 		return 0;
-	const char *m = it.src_e;
 	for (;;) {
-		jstr_internal_inplace_stage(&it, m, 1);
+		jstr_internal_inplace_stage(&it, it.src_e, 1);
 		jstr_internal_inplace_commit(&it, NULL, 0);
-		++it.changed;
+		jstr_internal_inplace_consumed(&it, 1);
 		if (!*(it.src_e += strcspn(it.src_e, reject)))
 			break;
-		m = it.src_e;
 	}
 	if (it.changed)
 		jstr_internal_inplace_finalize(&it);
@@ -1874,15 +1881,12 @@ jstr_rmn_len_from_exec(const jstr_twoway_ty *R t, char *R s, size_t *R sz, size_
 	jstr_internal_inplace_init(&it, s, sz, NULL, start_idx, n, JSTR_INPLACE_ZERO_NOOP);
 	if (jstr_unlikely(n == 0) || !(it.src_e = (char *)jstr_memmem_exec(t, it.src_e, JSTR_DIFF(end, it.src_e), find, find_len)))
 		return 0;
-	const char *m = it.src_e;
 	for (;;) {
-		jstr_internal_inplace_stage(&it, m, find_len);
+		jstr_internal_inplace_stage(&it, it.src_e, find_len);
 		jstr_internal_inplace_commit(&it, NULL, 0);
-		--it.n;
-		++it.changed;
+		jstr_internal_inplace_consumed(&it, 1);
 		if (!it.n || !(it.src_e = (char *)jstr_memmem_exec(t, it.src_e, JSTR_DIFF(end, it.src_e), find, find_len)))
 			break;
-		m = it.src_e;
 	}
 	return jstr_internal_inplace_finalize(&it);
 }
@@ -2253,18 +2257,17 @@ jstr_rplcn_len_from_exec(const jstr_twoway_ty *R t, char *R *R s, size_t *R sz, 
 		it.src_e = (char *)jstr_memmem_exec(t, it.src_e, JSTR_DIFF(end, it.src_e), find, find_len);
 		if (!it.src_e)
 			return 0;
-		const char *m = it.src_e;
 		for (;;) {
-			jstr_internal_inplace_stage(&it, m, find_len);
+			jstr_internal_inplace_stage(&it, it.src_e, find_len);
 			jstr_internal_inplace_commit(&it, rplc, rplc_len);
-			--it.n;
-			++it.changed;
+			jstr_internal_inplace_consumed(&it, 1);
 			if (!it.n || !(it.src_e = (char *)jstr_memmem_exec(t, it.src_e, JSTR_DIFF(end, it.src_e), find, find_len)))
 				break;
-			m = it.src_e;
 		}
 		if (rplc_len != find_len)
 			jstr_internal_inplace_finalize(&it);
+		else
+			jstr_internal_inplace_mark_done(&it);
 		return it.changed;
 	}
 	/* Count pass, reserve/rebase, rebuild pass. */
@@ -2286,30 +2289,45 @@ jstr_rplcn_len_from_exec(const jstr_twoway_ty *R t, char *R *R s, size_t *R sz, 
 		return 1;
 	}
 	last += find_len;
-	const size_t new_size = *sz + it.changed * (rplc_len - find_len);
+	const size_t delta = rplc_len - find_len;
+	if (jstr_unlikely(JSTR_SIZE_MUL_OVERFLOWS(it.changed, delta) || JSTR_SIZE_ADD_OVERFLOWS(*sz, it.changed * delta))) {
+		jstr_internal_inplace_mark_error(&it);
+		JSTR_RETURN_ERR_ZU((size_t)-1);
+	}
+	const size_t new_size = *sz + it.changed * delta;
 	const size_t first_len = *sz - JSTR_DIFF(first, *s);
+	const size_t last_rel = JSTR_DIFF(last, first);
+	const size_t end_rel = JSTR_DIFF(end, first);
+	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(new_size, first_len) || JSTR_SIZE_ADD_OVERFLOWS(new_size + first_len, 1))) {
+		jstr_internal_inplace_mark_error(&it);
+		JSTR_RETURN_ERR_ZU((size_t)-1);
+	}
 	const uintptr_t s_old = (uintptr_t)*s;
 	it.dst = first;
 	it.src_e = first;
-	if (jstr_chk(jstr_reserve(s, sz, cap, new_size + first_len + 1)))
+	jstr_internal_inplace_mark_grow(&it);
+	if (jstr_chk(jstr_reserve(s, sz, cap, new_size + first_len + 1))) {
+		jstr_internal_inplace_mark_error(&it);
 		JSTR_RETURN_ERR_ZU((size_t)-1);
+	}
 	it.base = *s;
 	jstr_internal_inplace_rebase(&it, s_old);
 	it.src = *s + new_size;
 	memmove((void *)it.src, it.dst, first_len);
-	last = it.src + (last - first);
-	end = it.src + (end - first);
-	first = (char *)it.src;
+	last = it.src + last_rel;
+	end = it.src + end_rel;
 	it.end = end;
 	it.n = it.changed;
-	it.src_e = first;
+	it.src_e = it.src;
+	jstr_internal_inplace_mark_rebuild(&it);
 	for (;;) {
 		jstr_internal_inplace_stage(&it, it.src_e, find_len);
 		jstr_internal_inplace_commit_ov(&it, rplc, rplc_len);
-		--it.n;
+		jstr_internal_inplace_consumed(&it, 0);
 		if (!it.n || !(it.src_e = (char *)jstr_memmem_exec(t, it.src_e, JSTR_DIFF(last, it.src_e), find, find_len)))
 			break;
 	}
+	jstr_internal_inplace_mark_done(&it);
 	*sz = JSTR_DIFF(jstr_stpmove_len(it.dst, it.src, JSTR_DIFF(end, it.src)), *s);
 	return it.changed;
 }
@@ -2876,11 +2894,15 @@ jstr_place_len(char *R *R s, size_t *R sz, size_t *R cap, size_t at, const char 
 {
 	size_t old_sz = *sz;
 	char *buffer = *s;
-	if (at + src_len > old_sz) {
-		if (jstr_chk(jstr_reservealways(s, sz, cap, at + src_len + 1)))
+	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(at, src_len)))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
+	const size_t new_len = at + src_len;
+	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(new_len, 1)))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
+	if (new_len > old_sz) {
+		if (jstr_chk(jstr_reservealways(s, sz, cap, new_len + 1)))
 			JSTR_RETURN_ERR(JSTR_RET_ERR);
 		buffer = *s;
-		size_t new_len = at + src_len;
 		*sz = new_len;
 		buffer[new_len] = '\0';
 		if (at > old_sz)
