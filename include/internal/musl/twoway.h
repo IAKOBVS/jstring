@@ -145,18 +145,34 @@ JSTR_NOEXCEPT
  * @note Requires comp to have been called on @p t first. Internal helper; may change without notice.
  */
 /**
- * @brief JSTR_CONCAT: <purpose>.
+ * @brief JSTR_CONCAT_twoway: generated Two-Way search executor.
  *
- * @details <description>.
+ * @details Runs the Two-Way search loop using the compiled state in t.
+ *   Length-based builds scan to hs + hs_len; JSTR_INTERNAL_MUSL_CHECK_EOL
+ *   builds advance an incremental end pointer with jstr_strnlen instead.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre t was compiled by the matching _comp helper, and hs and ne point to
+ *   readable haystack and needle bytes for the active configuration.
+ * @param t Compiled Two-Way state, including needle length and memory.
+ * @param hs Start of the haystack bytes.
+ * @param hs_len Haystack length; present only without
+ *   JSTR_INTERNAL_MUSL_CHECK_EOL.
+ * @param ne Start of the needle bytes.
+ * @param needle_len Needle length; present only without
+ *   JSTR_INTERNAL_MUSL_CHECK_EOL.
+ * @return Pointer to the first match within the haystack, or NULL when no
+ *   match exists.
+ * @post The compiled state and both buffers are unchanged; no match position
+ *   is stored in t.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the executor reads its inputs and returns a pointer.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; reentrant when callers serialize use of t, hs,
+ *   and ne. Debug assertions read no global state.
  * @anchor spec_JSTR_CONCAT_twoway
- * @note See header contract and implementation for details.
+ * @note The generated name is selected by JSTR_INTERNAL_MUSL_FUNC_NAME; the
+ *   CHECK_EOL configuration swaps explicit lengths for incremental end
+ *   scanning.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_INLINE
@@ -247,18 +263,32 @@ JSTR_NOEXCEPT
  * @note Handles empty needle (returns @p haystack) and needle longer than haystack (returns NULL). Internal helper; may change without notice.
  */
 /**
- * @brief JSTR_INTERNAL_MUSL_FUNC_NAME: <purpose>.
+ * @brief JSTR_INTERNAL_MUSL_FUNC_NAME: generated Two-Way substring search.
  *
- * @details <description>.
+ * @details Compiles a local Two-Way state from the needle through the
+ *   generated _comp helper and immediately runs the generated _exec helper
+ *   over the haystack, discarding the temporary state on return.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre haystack and needle point to readable bytes for their configured
+ *   lengths; in CHECK_EOL builds the haystack is NUL-terminated.
+ * @param haystack Start of the haystack bytes.
+ * @param haystack_len Haystack length; present only without
+ *   JSTR_INTERNAL_MUSL_CHECK_EOL.
+ * @param needle Start of the needle bytes.
+ * @param needle_len Needle length; present only without
+ *   JSTR_INTERNAL_MUSL_CHECK_EOL.
+ * @return Pointer to the first occurrence of needle in haystack, or NULL when
+ *   none is found.
+ * @post No caller-owned object is modified; the compiled state lives on the
+ *   stack.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns an address.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; reentrant when callers keep their inputs stable
+ *   during the call.
  * @anchor spec_JSTR_INTERNAL_MUSL_FUNC_NAME
- * @note See header contract and implementation for details.
+ * @note An empty needle returns haystack and a needle longer than the
+ *   haystack returns NULL through the generated compile and execute helpers.
  */
 JSTR_FUNC_PURE
 static char *

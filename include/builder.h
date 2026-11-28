@@ -92,18 +92,26 @@ JSTR_INTERNAL_BEGIN_DECLS
  * \warning If sz is NULL the behaviour is undefined.
  */
 /**
- * @brief jstr_empty: <purpose>.
+ * @brief jstr_empty: reset a raw character buffer to empty.
  *
- * @details <description>.
+ * @details Sets the first byte of s to a NUL when s is non-NULL and sets *sz
+ *   to 0. Neither the capacity nor any allocated storage is touched.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre sz is non-NULL and s is either NULL or a writable buffer of at least
+ *   one byte.
+ * @param s Buffer whose first byte is set to NUL; NULL clears only the size.
+ * @param sz Non-NULL pointer to the current length; set to 0.
+ * @return None.
+ * @post *sz is 0 and, when s is non-NULL, s[0] is the NUL byte; capacity is
+ *   unchanged.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes *sz and s[0] when s is non-NULL; no allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when callers serialize access to s and
+ *   sz.
  * @anchor spec_jstr_empty
- * @note See header contract and implementation for details.
+ * @note The NULL-s case clears only the size and leaves existing buffer bytes
+ *   untouched.
  */
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE void
@@ -381,18 +389,28 @@ jstr_shrink_to_fit(char *R *R s, size_t *R sz, size_t *R cap) JSTR_NOEXCEPT
  * \pre j != NULL.
  */
 /**
- * @brief jstr_io_print: <purpose>.
+ * @brief jstr_io_print: write a string to stdout without a newline.
  *
- * @details <description>.
+ * @details Calls jstr_io_fwrite with j->data, one-byte items, j->size items
+ *   and stdout. Success is reported only when the full byte count was
+ *   written.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre j is non-NULL and j->data points to j->size readable bytes; j->size
+ *   may be zero.
+ * @param j Non-NULL string whose bytes are written to stdout.
+ * @return JSTR_RET_SUCC when all j->size bytes were written; JSTR_RET_ERR
+ *   otherwise.
+ * @post No caller-owned object is modified; stdout has received the bytes
+ *   reported by stdio.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes to stdout through jstr_io_fwrite; stdio stream state and errno may
+ *   change.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   Uses stdio stream locking; callers must serialize access to the same j
+ *   and stdout for coherent output. Not async-signal-safe.
  * @anchor spec_jstr_io_print
- * @note See header contract and implementation for details.
+ * @note A short or failed stdio write is reported as JSTR_RET_ERR; no newline
+ *   is appended.
  */
 JSTR_FUNC
 static JSTR_ATTR_INLINE
@@ -593,18 +611,29 @@ jstr_append_len_unsafe_p(char *R s, size_t sz, const char *R src, size_t src_len
  * \warning No bounds checking; caller must ensure capacity.
  */
 /**
- * @brief jstr_append_unsafe: <purpose>.
+ * @brief jstr_append_unsafe: append a NUL-terminated string without bounds
+ *   checks.
  *
- * @details <description>.
+ * @details Equivalent to strcpy(s + sz, src), including the terminating NUL
+ *   byte.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s and src are non-NULL NUL-terminated buffers and s has room for
+ *   strlen(src) + 1 bytes starting at sz.
+ * @param s Writable destination buffer with sufficient spare capacity.
+ * @param sz Offset in s at which the copy begins.
+ * @param src NUL-terminated source string.
+ * @return None.
+ * @post Bytes [sz, sz + strlen(src)] hold the source string and its NUL;
+ *   bytes before sz are unchanged.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes the source string and its terminator into the caller buffer; no
+ *   allocation or length update.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant with disjoint buffers. The caller must
+ *   serialize access to s.
  * @anchor spec_jstr_append_unsafe
- * @note See header contract and implementation for details.
+ * @note No capacity check is performed: the caller must guarantee enough
+ *   space for the copied string and its NUL.
  */
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE void
@@ -676,18 +705,25 @@ jstr_append_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R src, si
  * \note Does not resize or reallocate.
  */
 /**
- * @brief jstr_strset: <purpose>.
+ * @brief jstr_strset: fill a string content with one byte.
  *
- * @details <description>.
+ * @details Calls memset(s, c, strlen(s)); only bytes before the terminating
+ *   NUL are overwritten and the length is unchanged.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s is a non-NULL NUL-terminated string.
+ * @param s NUL-terminated destination string.
+ * @param c Byte value, converted to unsigned char, used for the fill.
+ * @return None.
+ * @post Every byte before the original NUL equals (unsigned char)c; the NUL
+ *   remains in place.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes only the existing content bytes of s; no allocation, resize, or
+ *   I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when callers serialize access to s.
  * @anchor spec_jstr_strset
- * @note See header contract and implementation for details.
+ * @note The fill length comes from strlen(s), so an embedded NUL would stop
+ *   the fill early.
  */
 JSTR_FUNC_VOID
 static JSTR_ATTR_INLINE void
@@ -770,18 +806,29 @@ jstr_assignnchr(char *R *R s, size_t *R sz, size_t *R cap, int c, size_t n) JSTR
  * \warning No bounds checking and no NUL termination.
  */
 /**
- * @brief jstr_pushbackn_len_unsafe_p: <purpose>.
+ * @brief jstr_pushbackn_len_unsafe_p: repeat a byte at an offset and return
+ *   the end pointer.
  *
- * @details <description>.
+ * @details Calls memset(s + sz, c, n) and returns the address just past the
+ *   filled bytes. No NUL terminator is written.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s is non-NULL with at least sz + n writable bytes and c is a byte
+ *   value converted to unsigned char.
+ * @param s Writable destination buffer with sufficient spare capacity.
+ * @param sz Offset at which the fill begins.
+ * @param c Byte value, converted to unsigned char, to repeat.
+ * @param n Number of bytes to write.
+ * @return Pointer to s + sz + n, one past the last filled byte.
+ * @post Bytes [sz, sz + n) equal (unsigned char)c and the returned pointer is
+ *   s + sz + n; bytes beyond are unchanged.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes n bytes into the caller buffer; no allocation or length update.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant with disjoint buffers. The caller must
+ *   serialize access to s.
  * @anchor spec_jstr_pushbackn_len_unsafe_p
- * @note See header contract and implementation for details.
+ * @note The returned pointer borrows s and is not NUL-terminated; the caller
+ *   must track the length separately.
  */
 JSTR_FUNC
 static JSTR_ATTR_INLINE char *

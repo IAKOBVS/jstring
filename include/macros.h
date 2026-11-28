@@ -152,6 +152,8 @@ JSTR_INTERNAL_END_DECLS
 #	define JSTR_MIN3(x, y, z)    (((x) < (y)) ? (((x) < (z)) ? (x) : (z)) : (((y) < (z)) ? (y) : (z)))
 #	define JSTR_MAX3(x, y, z)    (((x) > (y)) ? (((x) > (z)) ? (x) : (z)) : (((y) > (z)) ? (y) : (z)))
 #	define JSTR_MID3(x, y, z)    (((x) > (y)) ? (((y) > (z)) ? (y) : (((x) > (z)) ? (z) : (x))) : (((x) > (z)) ? (x) : (((y) > (z)) ? (z) : (y))))
+#	define JSTR_SIZE_ADD_OVERFLOWS(a, b) (((b) > SIZE_MAX - (a)) ? 1 : 0)
+#	define JSTR_SIZE_MUL_OVERFLOWS(a, b) (((a) != 0 && (b) > SIZE_MAX / (a)) ? 1 : 0)
 
 #	define JSTR_IO_KB ((size_t)1000)
 #	define JSTR_IO_MB (JSTR_IO_KB * JSTR_IO_KB)
@@ -527,18 +529,28 @@ JSTR_INTERNAL_END_DECLS
 #	ifdef __cplusplus
 template <typename T, typename Other>
 /**
- * @brief JSTR_INTERNAL_CAST: <purpose>.
+ * @brief JSTR_INTERNAL_CAST: cast a value through a compile-time interface.
  *
- * @details <description>.
+ * @details In C++ builds this expands to a static inline template that
+ *   returns (T)other; in C builds it expands to the expression (other),
+ *   relying on the implicit conversion at the use site. The choice is made at
+ *   compile time and no runtime state is touched.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre T names a valid type and other is convertible to T in C++ builds.
+ * @param T Target type for the C++ explicit cast.
+ * @param other Value to convert or pass through.
+ * @return The value of other expressed as T in C++ builds, or the unchanged
+ *   expression in C builds.
+ * @post No caller-owned object is modified; the macro emits no storage of its
+ *   own.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; this is a compile-time cast or expression substitution.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   N/A for a compile-time construct; evaluation of the resulting expression
+ *   follows the caller.
  * @anchor spec_JSTR_INTERNAL_CAST
- * @note See header contract and implementation for details.
+ * @note The C++ path applies an explicit cast while the C path relies on
+ *   implicit conversion in the surrounding expression.
  */
 static T
 JSTR_INTERNAL_CAST(T, Other other)
@@ -936,18 +948,31 @@ jstr_internal_err(const char *JSTR_RESTRICT filename, const unsigned int line, c
 }
 
 /**
- * @brief JSTR_NONNULL: <purpose>.
+ * @brief JSTR_NONNULL: declare non-NULL arguments of a function declaration.
  *
- * @details <description>.
+ * @details Annotates the listed one-based argument positions of the following
+ *   declaration so the compiler can assume those pointers are non-NULL. With
+ *   supporting compilers it expands to the nonnull attribute; otherwise it
+ *   expands to nothing. In this header it marks positions 1 and 3 of
+ *   jstr_internal_errdie (filename and func); the builder contract marks
+ *   positions 1 through 3 of jstr_cat.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre The argument list contains valid one-based parameter positions of the
+ *   following declaration; callers of the declaration honor the non-NULL
+ *   promise.
+ * @param args Parenthesized list of one-based argument positions to mark
+ *   non-NULL.
+ * @return No runtime value; the annotation exists only in the declaration.
+ * @post No runtime state changes; the declaration carries the non-NULL
+ *   precondition.
  * @par Side Effects:
- *   <none or describe>.
+ *   None: this is a compile-time annotation on the following declaration.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   N/A for a macro annotation; the annotated function follows its own
+ *   caller-serialization contract.
  * @anchor spec_JSTR_NONNULL
- * @note See header contract and implementation for details.
+ * @note The marker is attached to jstr_internal_errdie here and to jstr_cat
+ *   in the builder contract.
  */
 JSTR_FUNC_VOID_MAY_NULL
 JSTR_NONNULL((1))

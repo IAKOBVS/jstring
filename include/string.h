@@ -59,16 +59,31 @@ jstr_strchrnul(const char *s, int c) JSTR_NOEXCEPT
 	char *p = strchr(s, c);
 	return p ? p : (char *)s + strlen(s);
 /**
- * @brief JSTR_ATTR_ACCESS: <purpose>.
- * @details <description>.
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @brief JSTR_ATTR_ACCESS: declare the accessible argument ranges of string
+ *   helpers.
+ *
+ * @details Expands to the compiler-specific access attribute when available,
+ *   or to nothing otherwise, so declarations can state that a given pointer
+ *   argument is readable or writable for a count argument. The enclosing
+ *   jstr_strchrnul searches its NUL-terminated string for c and returns the
+ *   terminator when no match exists.
+ *
+ * @pre The access tuple names a real argument position and a valid count
+ *   position of the following declaration.
+ * @param x Access tuple such as (__read_only__, 1, 3), naming the mode,
+ *   pointer argument, and count argument.
+ * @return No runtime value; the effect is limited to compile-time diagnostics
+ *   and optimization.
+ * @post No runtime state changes; the declaration carries the access
+ *   contract.
  * @par Side Effects:
- *   None.
+ *   None: this is a compile-time annotation on a following declaration.
  * @par Threading and Reentrancy:
- *   N/A for macro.
+ *   N/A for a macro annotation; the annotated function follows its own
+ *   caller-serialization contract.
  * @anchor spec_JSTR_ATTR_ACCESS_string
- * @note See header contract and implementation for details.
+ * @note The string.h annotations describe read-only ranges; the enclosing
+ *   jstr_strchrnul never writes to its input.
  */
 #	endif
 }
@@ -280,18 +295,28 @@ jstr_memrchrnul(const void *s, int c, size_t sz) JSTR_NOEXCEPT
  *
  */
 /**
- * @brief jstr_memchrnul: <purpose>.
+ * @brief jstr_memchrnul: find a byte in a bounded buffer or its end.
  *
- * @details <description>.
+ * @details Calls memchr(s, c, sz) and returns the matching byte when one
+ *   exists; otherwise returns s + sz. The result is never NULL for a non-NULL
+ *   s.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to at least sz readable bytes when sz > 0; sz may be zero.
+ * @param s Buffer to search.
+ * @param c Byte value, converted to unsigned char.
+ * @param sz Number of bytes to search.
+ * @return Pointer to the first occurrence of c, or s + sz when no byte
+ *   matches.
+ * @post No buffer bytes are modified; the returned pointer aliases s or s +
+ *   sz.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads the buffer through memchr and returns a pointer.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when the input buffer is not mutated
+ *   concurrently.
  * @anchor spec_jstr_memchrnul
- * @note See header contract and implementation for details.
+ * @note Absence is reported as the end pointer rather than NULL, even when c
+ *   is zero.
  */
 JSTR_ATTR_ACCESS((__read_only__, 1, 3))
 JSTR_FUNC_PURE
@@ -527,18 +552,29 @@ jstr_strstrnul(const char *hs, const char *ne) JSTR_NOEXCEPT
  *       the corresponding `_mem` variant.
  */
 /**
- * @brief jstr_cmpeq: <purpose>.
+ * @brief jstr_cmpeq: compare two bounded buffers for equality.
  *
- * @details <description>.
+ * @details Returns memcmp(s1, s2, s1_len) when the lengths match and 1
+ *   immediately when they differ, so unequal lengths short-circuit before
+ *   either buffer is read.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre Each pointer is readable for its corresponding length when that length
+ *   is non-zero.
+ * @param s1 First comparison buffer.
+ * @param s1_len Length in bytes of s1.
+ * @param s2 Second comparison buffer.
+ * @param s2_len Length in bytes of s2.
+ * @return 0 when the buffers have equal lengths and contents; nonzero
+ *   otherwise.
+ * @post No buffer bytes are modified and no global state is changed.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads the buffers and returns an int.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when the inputs are not mutated
+ *   concurrently.
  * @anchor spec_jstr_cmpeq
- * @note See header contract and implementation for details.
+ * @note A length mismatch returns 1 without consulting memcmp, so buffer
+ *   readability is not required in that case.
  */
 JSTR_FUNC_PURE
 static JSTR_ATTR_INLINE
@@ -682,18 +718,25 @@ jstr_ends_len(const char *hs, size_t hs_len, const char *ne, size_t ne_len) JSTR
  *       the corresponding `_mem` variant.
  */
 /**
- * @brief jstr_ends: <purpose>.
+ * @brief jstr_ends: test whether one string ends with another.
  *
- * @details <description>.
+ * @details Measures both arguments with strlen and delegates to
+ *   jstr_ends_len, which compares the tail of hs against ne.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre hs and ne are non-NULL NUL-terminated strings.
+ * @param hs Haystack string to inspect.
+ * @param ne Needle string to find at the end.
+ * @return 1 when hs ends with ne; 0 otherwise.
+ * @post No string bytes are modified and no global state is changed.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper calls strlen and the length-based comparison without
+ *   writing.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when the inputs are not mutated
+ *   concurrently.
  * @anchor spec_jstr_ends
- * @note See header contract and implementation for details.
+ * @note Use jstr_ends_len for explicit lengths; this form derives both
+ *   lengths from NUL terminators.
  */
 JSTR_FUNC_PURE
 static JSTR_ATTR_INLINE
@@ -844,18 +887,25 @@ jstr_starts_len(const char *hs, size_t hs_len, const char *ne, size_t ne_len) JS
  *       the corresponding `_mem` variant.
  */
 /**
- * @brief jstr_starts: <purpose>.
+ * @brief jstr_starts: test whether one string starts with another.
  *
- * @details <description>.
+ * @details Compares the first byte of hs with the first byte of ne, then
+ *   calls strncmp over strlen(ne) bytes; an empty needle succeeds by
+ *   returning the second byte comparison result.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre hs and ne are non-NULL NUL-terminated strings.
+ * @param hs Haystack string to inspect.
+ * @param ne Needle string to find at the start.
+ * @return 1 when hs starts with ne; 0 otherwise.
+ * @post No string bytes are modified and no global state is changed.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper calls strlen and strncmp without writing.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant when the inputs are not mutated
+ *   concurrently.
  * @anchor spec_jstr_starts
- * @note See header contract and implementation for details.
+ * @note The needle length comes from strlen(ne), so embedded NULs cannot be
+ *   part of the prefix test.
  */
 JSTR_FUNC_PURE
 static JSTR_ATTR_INLINE

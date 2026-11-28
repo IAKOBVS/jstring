@@ -122,18 +122,27 @@ typedef uint16_t jstr_vmask_ty;
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_stpcpy: <purpose>.
+ * @brief jstr_internal_simd_stpcpy: Copy a NUL-terminated string with vector
+ *   loads and stores.
  *
- * @details <description>.
+ * @details Copies src into dst using a scalar alignment prologue, vector
+ *   loads with aligned or unaligned stores, and a scalar tail. The fallback
+ *   avoids libc stpcpy on platforms that lack it.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre dst has room for strlen(src) + 1 bytes and the two ranges do not
+ *   overlap.
+ * @param dst Writable destination buffer.
+ * @param src NUL-terminated source string.
+ * @return Pointer to the terminating NUL written in dst.
+ * @post dst holds a copy of src including its NUL terminator.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes the source bytes and terminator into dst.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; reentrant with disjoint buffers. The caller must
+ *   serialize access to dst.
  * @anchor spec_jstr_internal_simd_stpcpy
- * @note See header contract and implementation for details.
+ * @note Aligned stores are selected when dst is vector-aligned, otherwise
+ *   unaligned stores are used.
  */
 JSTR_ATTR_NO_SANITIZE_ADDRESS
 JSTR_ATTR_NO_SANITIZE_THREAD
@@ -191,18 +200,31 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_strncasechr: <purpose>.
+ * @brief jstr_internal_simd_strncasechr: Find a byte case-insensitively
+ *   within a bounded string.
  *
- * @details <description>.
+ * @details Compares vector bytes against the lowercase and uppercase forms of
+ *   c and against NUL, starting from the vector-aligned block containing s
+ *   and masking away bytes before s.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to readable bytes up to the first NUL or n bytes, whichever
+ *   comes first; n may be zero.
+ * @param s String to search.
+ * @param c Byte value to match case-insensitively.
+ * @param n Maximum number of bytes to search.
+ * @return Pointer to the first case-insensitive match before the NUL and
+ *   within n bytes, or NULL.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. ASan/TSan
+ *   instrumentation is suppressed where aligned vector loads touch bytes near
+ *   the input object.
  * @anchor spec_jstr_internal_simd_strncasechr
- * @note See header contract and implementation for details.
+ * @note The first vector load is aligned down to VEC_SIZE; bytes before s are
+ *   read but discarded through the offset mask.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -264,18 +286,29 @@ ret_early:
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_strnchr: <purpose>.
+ * @brief jstr_internal_simd_strnchr: Find a byte within a bounded string.
  *
- * @details <description>.
+ * @details Compares vector bytes against c and NUL, starting from the
+ *   vector-aligned block containing s and masking away bytes before s.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to readable bytes up to the first NUL or n bytes, whichever
+ *   comes first; n may be zero.
+ * @param s String to search.
+ * @param c Byte value to find.
+ * @param n Maximum number of bytes to search.
+ * @return Pointer to the first matching byte before the NUL and within n
+ *   bytes, or NULL.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. ASan/TSan
+ *   instrumentation is suppressed where aligned vector loads touch bytes near
+ *   the input object.
  * @anchor spec_jstr_internal_simd_strnchr
- * @note See header contract and implementation for details.
+ * @note The aligned-down first load may read bytes before s; the offset mask
+ *   keeps them from being reported as matches.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -332,18 +365,29 @@ ret_early:
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_strchrnul: <purpose>.
+ * @brief jstr_internal_simd_strchrnul: Find a byte in a string, or return its
+ *   terminating NUL.
  *
- * @details <description>.
+ * @details Compares vector bytes against c and NUL from the vector-aligned
+ *   block containing s, masking away bytes before s, until one of the two
+ *   bytes is found.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to a NUL-terminated string readable through its terminator.
+ * @param s NUL-terminated string to search.
+ * @param c Byte value to find.
+ * @return Pointer to the first occurrence of c, or to the terminating NUL
+ *   when c does not occur.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. ASan/TSan
+ *   instrumentation is suppressed where aligned vector loads touch bytes near
+ *   the input object.
  * @anchor spec_jstr_internal_simd_strchrnul
- * @note See header contract and implementation for details.
+ * @note A miss returns the terminator address instead of NULL, matching the
+ *   strchrnul convention.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -386,18 +430,28 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_strchr: <purpose>.
+ * @brief jstr_internal_simd_strchr: Find a byte in a string, or report
+ *   failure with NULL.
  *
- * @details <description>.
+ * @details Calls jstr_internal_simd_strchrnul and returns the resulting
+ *   pointer only when the byte at it equals c.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to a NUL-terminated string readable through its terminator.
+ * @param s NUL-terminated string to search.
+ * @param c Byte value to find.
+ * @return Pointer to the first occurrence of c, or NULL when c does not
+ *   occur.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. ASan/TSan
+ *   instrumentation is suppressed where aligned vector loads touch bytes near
+ *   the input object.
  * @anchor spec_jstr_internal_simd_strchr
- * @note See header contract and implementation for details.
+ * @note The terminator hit from the underlying strchrnul-style scan is
+ *   converted to NULL here.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -423,18 +477,28 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_strcasechrnul: <purpose>.
+ * @brief jstr_internal_simd_strcasechrnul: Find a byte case-insensitively in
+ *   a string, or return its terminator.
  *
- * @details <description>.
+ * @details Compares vector bytes against the lowercase and uppercase forms of
+ *   c and against NUL from the vector-aligned block containing s.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to a NUL-terminated string readable through its terminator.
+ * @param s NUL-terminated string to search.
+ * @param c Byte value to match case-insensitively.
+ * @return Pointer to the first case-insensitive match, or to the terminating
+ *   NUL when none occurs.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. ASan/TSan
+ *   instrumentation is suppressed where aligned vector loads touch bytes near
+ *   the input object.
  * @anchor spec_jstr_internal_simd_strcasechrnul
- * @note See header contract and implementation for details.
+ * @note Both ASCII letter cases of c are tested; a miss is reported by
+ *   returning the terminator address.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -480,18 +544,29 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_strcasechr: <purpose>.
+ * @brief jstr_internal_simd_strcasechr: Find a byte case-insensitively in a
+ *   string, or report failure with NULL.
  *
- * @details <description>.
+ * @details Calls jstr_internal_simd_strcasechrnul and returns its pointer only
+ *   when the byte at that address equals c exactly.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to a NUL-terminated string readable through its terminator.
+ * @param s NUL-terminated string to search.
+ * @param c Byte value whose exact occurrence is kept after the case-insensitive
+ *   scan.
+ * @return Pointer to the first exact-byte match found by that scan, or NULL
+ *   when none occurs.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. ASan/TSan
+ *   instrumentation is suppressed where aligned vector loads touch bytes near
+ *   the input object.
  * @anchor spec_jstr_internal_simd_strcasechr
- * @note See header contract and implementation for details.
+ * @note The underlying scan is case-insensitive, but the final comparison keeps
+ *   only exact-byte hits; a terminator hit is also converted to NULL.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -518,18 +593,30 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_memcasechr: <purpose>.
+ * @brief jstr_internal_simd_memcasechr: Find a byte case-insensitively in a
+ *   bounded buffer.
  *
- * @details <description>.
+ * @details Compares vector bytes from the aligned block containing s against
+ *   the lowercase and uppercase forms of c over exactly n bytes, masking away
+ *   bytes before s.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre When n > 0, s points to at least n readable bytes; n may be zero.
+ * @param s Start of the bounded byte range to search.
+ * @param c Byte value to match case-insensitively.
+ * @param n Number of bytes to search.
+ * @return Pointer to the first case-insensitive match in s[0..n), or NULL if
+ *   none is found.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. ASan/TSan
+ *   instrumentation is suppressed where aligned vector loads touch bytes near
+ *   the input object.
  * @anchor spec_jstr_internal_simd_memcasechr
- * @note See header contract and implementation for details.
+ * @note Unlike the string variants, NUL bytes are not special here and a miss
+ *   is reported as NULL.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -593,18 +680,30 @@ JSTR_ATTR_ACCESS((__read_only__, 1, 3))
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_memrchr: <purpose>.
+ * @brief jstr_internal_simd_memrchr: Find the last occurrence of a byte in a
+ *   bounded buffer.
  *
- * @details <description>.
+ * @details Loads full vectors wholly inside [s, s + n) backwards and scans
+ *   the remaining bytes one at a time; the highest matching lane is returned.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre When n > 0, s points to at least n readable bytes; n may be zero.
+ * @param s Start of the bounded byte range to search.
+ * @param c Byte value to find, converted to unsigned char.
+ * @param n Number of bytes to search.
+ * @return Pointer to the last matching byte in s[0..n), or NULL if none is
+ *   found.
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. The
+ *   sanitizer-suppression attribute is present although loads stay inside the
+ *   input range.
  * @anchor spec_jstr_internal_simd_memrchr
- * @note See header contract and implementation for details.
+ * @note Vector loads never start before s or run past s + n, so page
+ *   boundaries at either end are safe despite the sanitizer-suppression
+ *   attribute.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -701,18 +800,29 @@ JSTR_ATTR_ACCESS((__read_only__, 1, 3))
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_countchr_len: <purpose>.
+ * @brief jstr_internal_simd_countchr_len: Count byte occurrences in a bounded
+ *   buffer.
  *
- * @details <description>.
+ * @details Counts bytes equal to (unsigned char)c with a scalar alignment
+ *   prologue, vector equality masks accumulated through POPCNT, and a scalar
+ *   tail.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre When n > 0, s points to at least n readable bytes; n may be zero.
+ * @param s Start of the bounded byte range to scan.
+ * @param c Byte value to count, converted to unsigned char.
+ * @param n Number of bytes to scan.
+ * @return Number of occurrences of c in s[0..n).
+ * @post No caller-owned object is modified; ownership of all buffers stays
+ *   with the caller.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. ASan/TSan
+ *   instrumentation is suppressed where aligned vector loads touch bytes near
+ *   the input object.
  * @anchor spec_jstr_internal_simd_countchr_len
- * @note See header contract and implementation for details.
+ * @note Full VEC_SIZE blocks contribute the popcount of their equality mask;
+ *   the prologue and tail use scalar comparisons.
  */
 JSTR_FUNC_PURE
 JSTR_ATTR_NO_SANITIZE_ADDRESS
@@ -754,18 +864,23 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_tolower_vec: <purpose>.
+ * @brief jstr_internal_simd_tolower_vec: Fold an ASCII vector to lowercase.
  *
- * @details <description>.
+ * @details Builds a mask of lanes strictly greater than 'A' - 1 and less than
+ *   'Z' + 1, then adds ('a' - 'A') only to the masked lanes.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre v is any vector value; all lane patterns are valid.
+ * @param v Input vector of bytes.
+ * @return Vector v with ASCII uppercase lanes converted to lowercase.
+ * @post The original vector is not modified; the converted value is returned.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   Safe for concurrent use; the helper has no mutable state, allocation, or
+ *   I/O and is reentrant.
  * @anchor spec_jstr_internal_simd_tolower_vec
- * @note See header contract and implementation for details.
+ * @note Bytes outside the ASCII A-Z range are unchanged because only that
+ *   range contributes to the mask.
  */
 JSTR_ATTR_CONST
 JSTR_ATTR_INLINE
@@ -791,18 +906,27 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_tolowerstr_len: <purpose>.
+ * @brief jstr_internal_simd_tolowerstr_len: Lowercase the first n bytes of a
+ *   string in place.
  *
- * @details <description>.
+ * @details Converts a scalar alignment prologue with jstr_tolower, folds full
+ *   vectors with jstr_internal_simd_tolower_vec, then converts the remaining
+ *   bytes with jstr_tolower.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to at least n writable bytes; n may be zero.
+ * @param s Buffer whose first n bytes are converted.
+ * @param n Number of bytes to convert.
+ * @return None.
+ * @post The first n bytes of s hold their lowercase forms; bytes beyond n are
+ *   unchanged.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes only the first n bytes of s; no allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; the caller must serialize access to s. Vector
+ *   loads and stores cover full blocks inside the first n bytes.
  * @anchor spec_jstr_internal_simd_tolowerstr_len
- * @note See header contract and implementation for details.
+ * @note For NUL-terminated input use jstr_internal_simd_tolowerstr_p instead,
+ *   which stops at the terminator.
  */
 JSTR_FUNC_VOID
 static void
@@ -834,18 +958,26 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_tolowerstr_p: <purpose>.
+ * @brief jstr_internal_simd_tolowerstr_p: Lowercase a NUL-terminated string
+ *   in place and return its terminator.
  *
- * @details <description>.
+ * @details Converts the scalar alignment prologue with jstr_tolower, folds
+ *   full vectors with jstr_internal_simd_tolower_vec, and converts the
+ *   trailing bytes until the NUL is reached.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to a writable NUL-terminated string.
+ * @param s NUL-terminated string to convert.
+ * @return Pointer to the terminating NUL of s.
+ * @post All bytes before the terminator hold their lowercase forms and the
+ *   NUL remains in place.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes the string content in place; no allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; the caller must serialize access to s. Vector
+ *   loads and stores cover full blocks containing the terminator.
  * @anchor spec_jstr_internal_simd_tolowerstr_p
- * @note See header contract and implementation for details.
+ * @note A terminator encountered in the scalar prologue returns immediately
+ *   before any vector load.
  */
 JSTR_FUNC_VOID
 static char *
@@ -878,18 +1010,23 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_toupper_vec: <purpose>.
+ * @brief jstr_internal_simd_toupper_vec: Fold an ASCII vector to uppercase.
  *
- * @details <description>.
+ * @details Builds a mask of lanes strictly greater than 'a' - 1 and less than
+ *   'z' + 1, then subtracts ('a' - 'A') only from the masked lanes.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre v is any vector value; all lane patterns are valid.
+ * @param v Input vector of bytes.
+ * @return Vector v with ASCII lowercase lanes converted to uppercase.
+ * @post The original vector is not modified; the converted value is returned.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   Safe for concurrent use; the helper has no mutable state, allocation, or
+ *   I/O and is reentrant.
  * @anchor spec_jstr_internal_simd_toupper_vec
- * @note See header contract and implementation for details.
+ * @note Bytes outside the ASCII a-z range are unchanged because only that
+ *   range contributes to the mask.
  */
 JSTR_ATTR_CONST
 JSTR_ATTR_INLINE
@@ -919,18 +1056,27 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_toupperstr_len: <purpose>.
+ * @brief jstr_internal_simd_toupperstr_len: Uppercase the first n bytes of a
+ *   string in place.
  *
- * @details <description>.
+ * @details Converts a scalar alignment prologue with jstr_toupper, folds full
+ *   vectors with jstr_internal_simd_toupper_vec, then converts the remaining
+ *   bytes with jstr_toupper.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to at least n writable bytes; n may be zero.
+ * @param s Buffer whose first n bytes are converted.
+ * @param n Number of bytes to convert.
+ * @return None.
+ * @post The first n bytes of s hold their uppercase forms; bytes beyond n are
+ *   unchanged.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes only the first n bytes of s; no allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; the caller must serialize access to s. Vector
+ *   loads and stores cover full blocks inside the first n bytes.
  * @anchor spec_jstr_internal_simd_toupperstr_len
- * @note See header contract and implementation for details.
+ * @note For NUL-terminated input use jstr_internal_simd_toupperstr_p instead,
+ *   which stops at the terminator.
  */
 JSTR_FUNC_VOID
 static void
@@ -962,18 +1108,26 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_toupperstr_p: <purpose>.
+ * @brief jstr_internal_simd_toupperstr_p: Uppercase a NUL-terminated string
+ *   in place and return its terminator.
  *
- * @details <description>.
+ * @details Converts the scalar alignment prologue with jstr_toupper, folds
+ *   full vectors with jstr_internal_simd_toupper_vec, and converts the
+ *   trailing bytes until the NUL is reached.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre s points to a writable NUL-terminated string.
+ * @param s NUL-terminated string to convert.
+ * @return Pointer to the terminating NUL of s.
+ * @post All bytes before the terminator hold their uppercase forms and the
+ *   NUL remains in place.
  * @par Side Effects:
- *   <none or describe>.
+ *   Writes the string content in place; no allocation or I/O.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared state is used; the caller must serialize access to s. Vector
+ *   loads and stores cover full blocks containing the terminator.
  * @anchor spec_jstr_internal_simd_toupperstr_p
- * @note See header contract and implementation for details.
+ * @note A terminator encountered in the scalar prologue returns immediately
+ *   before any vector load.
  */
 JSTR_FUNC_VOID
 static char *
@@ -1029,18 +1183,33 @@ JSTR_ATTR_ACCESS((__read_only__, 3, 4))
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief jstr_internal_simd_memmem: <purpose>.
+ * @brief jstr_internal_simd_memmem: Find a bounded needle in a bounded
+ *   haystack.
  *
- * @details <description>.
+ * @details Special-cases zero and one-byte needles, skips to the first needle
+ *   byte with memchr, selects a unique byte pair in the needle, then uses
+ *   vector equality masks with a memcmp fallback when a vector load would
+ *   cross a page boundary.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre hs and ne are readable for hs_len and ne_len bytes respectively;
+ *   lengths may be zero.
+ * @param hs Start of the haystack byte range.
+ * @param hs_len Length in bytes of the haystack.
+ * @param ne Start of the needle byte range.
+ * @param ne_len Length in bytes of the needle.
+ * @return Pointer to the first occurrence of ne in hs, or NULL if none is
+ *   found.
+ * @post An empty needle returns hs and a needle longer than the haystack
+ *   returns NULL before any vector work.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads its inputs and returns a value.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state and no allocation or I/O; reentrant. The
+ *   sanitizer-suppression attribute accompanies page-aware vector loads and
+ *   memcmp fallbacks.
  * @anchor spec_jstr_internal_simd_memmem
- * @note See header contract and implementation for details.
+ * @note The page-crossing check falls back to memcmp so vector loads stay
+ *   inside mapped pages despite sanitizer suppression.
  */
 JSTR_FUNC_PURE
 static void *

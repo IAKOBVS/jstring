@@ -182,18 +182,30 @@ JSTR_NOEXCEPT
  * @note Pointer parameters must be non-NULL unless the length is 0; empty inputs and boundary lengths are handled by the implementation. This helper is internal and may change without notice.
  */
 /**
- * @brief JSTR_CONCAT: <purpose>.
+ * @brief JSTR_CONCAT: generated two-byte substring search.
  *
- * @details <description>.
+ * @details The generated helper packs two bytes of the haystack and needle
+ *   into uint16_t words with the configured canonicalization macro L, then
+ *   slides the haystack word until it matches or the configured end condition
+ *   N is met.
  *
- * @pre <preconditions>.
- * @post <postconditions>.
+ * @pre h and n point to readable two-byte sequences; NUL-terminated
+ *   instantiations require NUL-terminated inputs and length-limited
+ *   instantiations supply the bound through N.
+ * @param h Haystack position at which the two-byte search starts.
+ * @param n Needle containing at least two readable bytes.
+ * @return Pointer to the first two-byte match, or NULL when none is found.
+ * @post No caller-owned object is modified; the returned pointer aliases h
+ *   when a match is found.
  * @par Side Effects:
- *   <none or describe>.
+ *   None; the helper reads the two input sequences and returns an address.
  * @par Threading and Reentrancy:
- *   <threading/reentrancy>.
+ *   No shared mutable state; reentrant with read-only inputs and no
+ *   allocation or I/O.
  * @anchor spec_JSTR_CONCAT
- * @note See header contract and implementation for details.
+ * @note The symbol name is formed by concatenating
+ *   JSTR_INTERNAL_STRSTR234_FUNC_NAME with the suffix 2; L applies the
+ *   configured case canonicalization.
  */
 JSTR_FUNC_PURE
 static char *
