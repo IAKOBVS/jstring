@@ -1,6 +1,8 @@
 /* Correctness tests for jstr_io_ftw / jstr_io_ftw_len.
  *
- * Focus areas (closes REVIEW.md I3/I4 and general test gaps):
+ * Focus areas (jstr_internal_io_ftw_walk / JSTR_IO_FTW_RET_SKIP_SUBTREE
+ * directory-callback semantics, jstr_internal_io_ftw_walk / action_stop /
+ * JSTR_IO_FTW_RET_STOP stop propagation, and general test gaps):
  *  - ACTIONRETVAL directory recursion (glibc FTW semantics):
  *      CONTINUE -> recurse into dir, continue siblings
  *      SKIP_SUBTREE -> do not recurse, continue siblings
@@ -210,7 +212,8 @@ int main(void) {
 	assert(n_visits == 7);
 
 	/* REG|DIR|ACTIONRETVAL with CONTINUE-returning callback: recursion must
-	 * still descend (I3 regression: dir CONTINUE used to skip recursion). */
+	 * still descend (jstr_internal_io_ftw_walk CONTINUE-directory recursion
+	 * path regression: dir CONTINUE used to skip recursion). */
 	n_visits = n_reg = n_dir = 0;
 	ret = jstr_io_ftw_len(tmpdir, dlen, cb_continue, NULL,
 	    JSTR_IO_FTW_REG | JSTR_IO_FTW_DIR | JSTR_IO_FTW_ACTIONRETVAL, NULL, NULL);
@@ -382,7 +385,8 @@ int main(void) {
 	snprintf(p, sizeof p, "%s/sub2/f2", tmpdir);
 	create(p, '2');
 	dlen = (jstr_io_path_size_ty)strlen(tmpdir);
-	/* Both dirs visited, neither subtree recursed (I3 fix). */
+	/* Both dirs visited, neither subtree recursed
+	 * (jstr_internal_io_ftw_walk SKIP_SUBTREE directory-callback semantics). */
 	n_visits = n_reg = n_dir = 0;
 	ret = jstr_io_ftw_len(tmpdir, dlen, cb_dir_skip_subtree, NULL,
 	    JSTR_IO_FTW_REG | JSTR_IO_FTW_DIR | JSTR_IO_FTW_ACTIONRETVAL, NULL, NULL);
@@ -454,7 +458,8 @@ int main(void) {
 	snprintf(p, sizeof p, "%s/sub/deep/x", tmpdir);
 	create(p, 'x');
 	dlen = (jstr_io_path_size_ty)strlen(tmpdir);
-	/* The walk must descend into sub/deep (I3 regression) and stop at x. */
+	/* The walk must descend into sub/deep
+	 * (jstr_internal_io_ftw_walk recursion path regression) and stop at x. */
 	n_visits = n_reg = 0;
 	ret = jstr_io_ftw_len(tmpdir, dlen, cb_stop_file, NULL,
 	    JSTR_IO_FTW_REG | JSTR_IO_FTW_DIR | JSTR_IO_FTW_ACTIONRETVAL, NULL, NULL);
