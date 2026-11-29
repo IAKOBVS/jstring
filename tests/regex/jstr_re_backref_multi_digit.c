@@ -2,7 +2,8 @@
 /* Copyright (c) 2023-2026 James Tirta Halim <tirtajames45 at gmail dot com> */
 
 /* RIGOR: multi-digit backreference templates. jstr parses "\10" as backref
- * \1 followed by a literal '0' (REVIEW.md R5). */
+ * \1 followed by a literal '0' (jstr_internal_re_rplcbackrefdigit multi-digit
+ * backref behavior). */
 
 #define __STDC_NO_VLA__ 1
 
