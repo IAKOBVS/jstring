@@ -11,7 +11,6 @@ JSTR_INTERNAL_BEGIN_DECLS
 
 #define R JSTR_RESTRICT
 
-
 #if JSTR_ARCH_X86_64
 #	include <x86intrin.h>
 #endif
@@ -266,9 +265,7 @@ JSTR_NOEXCEPT
 ret_early:
 	/* zm is OR-ed into m to stop at the terminator; only report an
 	 * actual (non-NUL) match. */
-	return (s + i < end && (unsigned char)s[i] != 0 &&
-	        jstr_tolower((unsigned char)s[i]) ==
-	                jstr_tolower((unsigned char)c))
+	return (s + i < end && (unsigned char)s[i] != 0 && jstr_tolower((unsigned char)s[i]) == jstr_tolower((unsigned char)c))
 	       ? (char *)s + i
 	       : NULL;
 }
@@ -347,8 +344,7 @@ JSTR_NOEXCEPT
 ret_early:
 	/* zm is OR-ed into m to stop at the terminator; only report an
 	 * actual (non-NUL) match. */
-	return (s + i < end && (unsigned char)s[i] != 0 &&
-	        (unsigned char)s[i] == (unsigned char)c)
+	return (s + i < end && (unsigned char)s[i] != 0 && (unsigned char)s[i] == (unsigned char)c)
 	       ? (char *)s + i
 	       : NULL;
 }
@@ -1152,17 +1148,17 @@ JSTR_NOEXCEPT
 #endif
 
 #ifndef JSTR_HAVENT_MEMMEM_SIMD
-#	define FIND_MATCH()                                                            \
-		do {                                                                    \
-			if (JSTR_PTR_NOT_CROSSING_PAGE(p, VEC_SIZE, JSTR_PAGE_SIZE)) {  \
-				hv = LOADU((const VEC *)p);                             \
-				cmpm = (MASK)CMPEQ8_MASK(hv, nv) << matchsh;            \
-				if (cmpm == matchm)                                     \
-					return (ret_ty)p;                               \
-			} else {                                                        \
-				if (!memcmp((const char *)p, (const char *)ne, ne_len)) \
-					return (ret_ty)p;                               \
-			}                                                               \
+#	define FIND_MATCH()                                                                        \
+		do {                                                                                \
+			if (jstr_likely(JSTR_PTR_NOT_CROSSING_PAGE(p, VEC_SIZE, JSTR_PAGE_SIZE))) { \
+				hv = LOADU((const VEC *)p);                                         \
+				cmpm = (MASK)CMPEQ8_MASK(hv, nv) << matchsh;                        \
+				if (cmpm == matchm)                                                 \
+					return (ret_ty)p;                                           \
+			} else {                                                                    \
+				if (!memcmp((const char *)p, (const char *)ne, ne_len))             \
+					return (ret_ty)p;                                           \
+			}                                                                           \
 		} while (0)
 
 JSTR_ATTR_NO_SANITIZE_ADDRESS
