@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* Internal explicit iterator for the in-place remove/replace loops shared by
+/* Copyright (c) 2023-2026 James Tirta Halim <tirtajames45 at gmail dot com>
+ *
  * replace.h and regex.h. Only compiled into the library implementation. */
 
 #ifndef JSTR_INTERNAL_INPLACE_H

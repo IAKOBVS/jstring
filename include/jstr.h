@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2023-2026 James Tirta Halim <tirtajames45 at gmail dot com> */
 
 /** @file jstr.h Core public header aggregating jstr modules. */
 #ifndef JSTR_H

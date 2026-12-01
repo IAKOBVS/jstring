@@ -30,7 +30,7 @@ for f in "$root"/include/*.h; do
 done
 while IFS= read -r f; do all+=("$f"); done < <(find "$root/include/internal" -name '*.h' | sort)
 
-tiny=$path/tests/fixtures/blankline.gen.h
+tiny=$path/scripts/parser/tests/fixtures/blankline.gen.h
 musl=$root/include/internal/musl/twoway.h
 big=$root/include/string.h
 

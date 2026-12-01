@@ -16,9 +16,9 @@
 #   -h, --help        show this help
 #
 # TEST arguments are substring matches against the generated test key, which
-# is the path under tests/ with '/' replaced by '_' (and '.c' removed), e.g.
-# `test-string`, `jstr_memmem_comp`, or `string/jstr_memmem_comp`. With no
-# TEST arguments every test in all four variants is run.
+# is the path under test/unit|integration/ with '/' replaced by '_' (and '.c'
+# removed), e.g. `unit_string_jstr_cmpeq`, `jstr_memmem_comp`, or
+# `string/jstr_cmpeq`. With no TEST arguments every test in all four variants is run.
 #
 # Each test runs in its own private working directory (under $TMPDIR, never
 # the repository root) and writes its stdout/stderr to a private log. Logs for
@@ -88,8 +88,8 @@ Options:
   -h, --help        show this help
 
 TEST arguments are substring matches against the generated test key (the
-path under tests/ with '/' replaced by '_' and '.c' removed), e.g.
-`test-string`, `jstr_memmem_comp`, or `string/jstr_memmem_comp`.
+path under test/unit|integration/ with '/' replaced by '_' and '.c' removed),
+e.g. `unit_string_jstr_cmpeq`, `jstr_cmpeq`, or `string/jstr_cmpeq`.
 
 Tests run in private temporary directories. Cached per-test durations
 (build/test-times) order the run slowest-first to shorten wall time.
@@ -296,17 +296,19 @@ trap 'on_signal 130' INT
 trap 'on_signal 143' TERM
 
 # ─── Discover the binaries for tests that still exist as sources ───
-# Deriving from tests/**/*.c (rather than globbing build/test-bin) keeps stale
-# binaries for renamed/removed tests from running, matching the Makefile's
-# source-driven target list. Each record is: binary, test key, variant.
+# Deriving from test/{unit,integration}/**/*.c (rather than globbing
+# build/test-bin) keeps stale binaries for renamed/removed tests from running,
+# matching the Makefile's source-driven target list. Each record is: binary,
+# test key, variant.
 discover() {
-	find "$ROOT/tests" -type f -name '*.c' \
-		! -path "$ROOT/tests/fuzz-regex.c" \
-		! -path "$ROOT/tests/repro_crash.c" \
-		! -path "$ROOT/tests/repro-replace-color.c" |
+	{
+		find "$ROOT/test/unit" -type f -name '*.c' -print
+		find "$ROOT/test/integration" -type f -name '*.c' \
+			! -path "$ROOT/test/integration/simd_nosimd_differential/jstr/main.c" -print
+	} |
 		LC_ALL=C sort |
 		while IFS= read -r src; do
-			rel=${src#"$ROOT/tests/"}
+			rel=${src#"$ROOT/test/"}
 			rel=${rel%.c}
 			key=$(printf '%s' "$rel" | tr '/' '_')
 			if [ -n "$FILTERS" ]; then
@@ -315,6 +317,7 @@ discover() {
 					[ -n "$f" ] || continue
 					nf=${f#./}
 					nf=${nf#tests/}
+					nf=${nf#test/}
 					nf=${nf%.c}
 					nf=$(printf '%s' "$nf" | tr '/' '_')
 					case $key in
@@ -324,16 +327,12 @@ discover() {
 				done
 				[ "$matched" = 1 ] || continue
 			fi
-			case $rel in
-			impl/*)
-				prefix=$key
-				;;
-			*)
-				prefix=${rel%/*}
-				[ "$prefix" = "$rel" ] && prefix=root
-				prefix=$(printf '%s' "$prefix" | tr '/' '_')
-				;;
-			esac
+			group=${rel%/*}
+			group=${group#unit/}
+			group=${group#integration/}
+			group=${group%/*}
+			[ -n "$group" ] || group=root
+			prefix=$(printf '%s' "$group" | tr '/' '_')
 			if [ -n "$VARIANT" ]; then
 				VARLIST=$VARIANT
 			else

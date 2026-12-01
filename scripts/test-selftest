@@ -51,12 +51,12 @@ count() { printf '%s\n' "$1" | grep -c "$2"; }
 # ─── 1. all pass + filter restricts the run ───
 B=$TMP/pass
 for v in v0 v1 v2 v3; do
-	passsuite "$B" root "$v"
+	passsuite "$B" string "$v"
 done
-out=$(run "$B" "$TMP/pass-logs" test-strchr)
+out=$(run "$B" "$TMP/pass-logs" unit_string_jstr_cmpeq_jstr_cmpeq)
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(count "$out" '^PASS')" -eq 4 ] &&
-	[ "$(count "$out" 'test-strcmp')" -eq 0 ] &&
+	[ "$(count "$out" 'unit_string_strcmp')" -eq 0 ] &&
 	printf '%s\n' "$out" | grep -q '^=== 4 passed, 0 failed'; then
 	ok 'passing filter runs only matching variants'
 else
@@ -67,13 +67,13 @@ fi
 # ─── 2. failure is reported with output and a saved log ───
 B=$TMP/fail
 L=$TMP/fail-logs
-failsuite "$B" root v0
-for v in v1 v2 v3; do passsuite "$B" root "$v"; done
-out=$(run "$B" "$L" test-strchr)
+failsuite "$B" string v0
+for v in v1 v2 v3; do passsuite "$B" string "$v"; done
+out=$(run "$B" "$L" unit_string_jstr_cmpeq_jstr_cmpeq)
 rc=$?
 if [ "$rc" -eq 1 ] && [ "$(count "$out" '^FAIL')" -eq 1 ] &&
-	printf '%s\n' "$out" | grep -q 'boom from root/test-strchr' &&
-	[ -f "$L/test-strchr_v0.log" ]; then
+	printf '%s\n' "$out" | grep -q 'boom from string/unit_string_jstr_cmpeq_jstr_cmpeq' &&
+	[ -f "$L/unit_string_jstr_cmpeq_jstr_cmpeq_v0.log" ]; then
 	ok 'failing test exits nonzero, prints output, saves log'
 else
 	bad "failing test (rc=$rc, output follows)"
@@ -83,9 +83,9 @@ fi
 # ─── 3. timeout kills a hung test ───
 if command -v timeout >/dev/null 2>&1; then
 	B=$TMP/hang
-	suitebin "$B" root v0 'sleep 5'
-	for v in v1 v2 v3; do passsuite "$B" root "$v"; done
-	out=$(run "$B" "$TMP/hang-logs" --timeout 1 -j1 test-strchr)
+	suitebin "$B" string v0 'sleep 5'
+	for v in v1 v2 v3; do passsuite "$B" string "$v"; done
+	out=$(run "$B" "$TMP/hang-logs" --timeout 1 -j1 unit_string_jstr_cmpeq_jstr_cmpeq)
 	rc=$?
 	if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'timeout 1s'; then
 		ok 'timeout terminates a hung test'
@@ -97,11 +97,11 @@ fi
 
 # ─── 4. --fail-fast stops after the first failure (single worker) ───
 B=$TMP/ff
-failsuite "$B" root v0
-failsuite "$B" root v1
-passsuite "$B" root v2
-passsuite "$B" root v3
-out=$(run "$B" "$TMP/ff-logs" -k -j1 test-strchr)
+failsuite "$B" string v0
+failsuite "$B" string v1
+passsuite "$B" string v2
+passsuite "$B" string v3
+out=$(run "$B" "$TMP/ff-logs" -k -j1 unit_string_jstr_cmpeq_jstr_cmpeq)
 rc=$?
 if [ "$rc" -eq 1 ] && [ "$(count "$out" '^FAIL')" -eq 1 ]; then
 	ok '--fail-fast stops after first failure'
@@ -112,10 +112,10 @@ fi
 
 # ─── 5. verbose mode prints per-test durations ───
 B=$TMP/verbose
-passsuite "$B" root v0
-out=$(run "$B" "$TMP/verbose-logs" -v test-strchr)
+passsuite "$B" string v0
+out=$(run "$B" "$TMP/verbose-logs" -v unit_string_jstr_cmpeq_jstr_cmpeq)
 rc=$?
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^PASS: test-strchr \[fast\] ([0-9]*ms)'; then
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^PASS: unit_string_jstr_cmpeq_jstr_cmpeq \[fast\] ([0-9]*ms)'; then
 	ok 'verbose mode prints durations'
 else
 	bad "verbose mode (rc=$rc, output follows)"
@@ -143,10 +143,10 @@ else
 fi
 
 # ─── 8. tests run in a private working directory ───
-# Fake binaries are keyed by real tests/ sources, so use an existing name.
+# Fake binaries are keyed by real test/ sources, so use an existing name.
 B=$TMP/cwd
-suitebin "$B" root v0 'pwd > "$(dirname "$0")/../cwd-probe"; touch selftest-relative-file; exit 0'
-out=$(run "$B" "$TMP/cwd-logs" -j1 test-strchr)
+suitebin "$B" string v0 'pwd > "$(dirname "$0")/../cwd-probe"; touch selftest-relative-file; exit 0'
+out=$(run "$B" "$TMP/cwd-logs" -j1 unit_string_jstr_cmpeq_jstr_cmpeq)
 rc=$?
 probe=$(cat "$TMP/cwd-probe" 2>/dev/null || true)
 case $probe in
@@ -166,17 +166,17 @@ esac
 
 # ─── 9. previous timings order slow tests first (LPT) ───
 B=$TMP/order
-suitebin "$B" root v0 'case "$1" in test-strchr) exit 0 ;; test-strcmp) sleep 0.3; exit 0 ;; *) exit 2 ;; esac'
+suitebin "$B" string v0 'case "$1" in unit_string_jstr_cmpeq_jstr_cmpeq) exit 0 ;; unit_string_jstr_strcasestr_jstr_strcasestr) sleep 0.3; exit 0 ;; *) exit 2 ;; esac'
 out1=$(JSTR_TEST_TIMES_OVERRIDE=$TMP/order-times run "$B" "$TMP/order-logs" -j1)
 out2=$(JSTR_TEST_TIMES_OVERRIDE=$TMP/order-times run "$B" "$TMP/order-logs" -j1)
 first1=$(printf '%s\n' "$out1" | grep '^PASS' | head -n 1)
 first2=$(printf '%s\n' "$out2" | grep '^PASS' | head -n 1)
 case $first1 in
-*test-strchr*) ;; # fast test first on a cold cache (alphabetical)
+*unit_string_jstr_cmpeq_jstr_cmpeq*) ;; # fast test first on a cold cache (alphabetical)
 *) first1='' ;;
 esac
 case $first2 in
-*test-strcmp*) ok 'cached timings schedule the slowest test first' ;;
+*unit_string_jstr_strcasestr_jstr_strcasestr*) ok 'cached timings schedule the slowest test first' ;;
 *)
 	bad "timing cache ordering (first='$first1' cached-first='$first2')"
 	printf '%s\n' "$out2"
@@ -187,20 +187,20 @@ esac
 B=$TMP/stale
 L=$TMP/stale-logs
 mkdir -p "$L"
-: >"$L/test-strchr_v0.log"
-passsuite "$B" root v0
-out=$(run "$B" "$L" test-strchr)
+: >"$L/unit_string_jstr_cmpeq_jstr_cmpeq_v0.log"
+passsuite "$B" string v0
+out=$(run "$B" "$L" unit_string_jstr_cmpeq_jstr_cmpeq)
 rc=$?
-if [ "$rc" -eq 0 ] && [ ! -e "$L/test-strchr_v0.log" ]; then
+if [ "$rc" -eq 0 ] && [ ! -e "$L/unit_string_jstr_cmpeq_jstr_cmpeq_v0.log" ]; then
 	ok 'passing test removes its stale failure log'
 else
-	bad "stale log cleanup (rc=$rc, log exists=$([ -e "$L/test-strchr_v0.log" ] && echo yes || echo no))"
+	bad "stale log cleanup (rc=$rc, log exists=$([ -e "$L/unit_string_jstr_cmpeq_jstr_cmpeq_v0.log" ] && echo yes || echo no))"
 	printf '%s\n' "$out"
 fi
 
 # ─── 11. default build uses Ninja; --make opts out ───
 B=$TMP/buildtool
-for v in v0 v1 v2 v3; do passsuite "$B" root "$v"; done
+for v in v0 v1 v2 v3; do passsuite "$B" string "$v"; done
 mkdir -p "$TMP/ninja-bin" "$TMP/make-bin"
 printf '#!/bin/sh\ntouch "%s/ninja-called"\nexit 0\n' "$TMP" >"$TMP/ninja-bin/ninja"
 printf '#!/bin/sh\ntouch "%s/make-called"\nexit 0\n' "$TMP" >"$TMP/make-bin/make"
@@ -209,7 +209,7 @@ rm -f "$TMP/ninja-called" "$TMP/make-called"
 out=$(JSTR_TEST_BINDIR="$B" JSTR_TEST_LOGDIR="$TMP/buildtool-ninja-logs" \
 	JSTR_TEST_SKIP_PARSER=1 JSTR_TEST_TIMES="$TMP/times" \
 	JSTR_TEST_BUILD='' NINJA="$TMP/ninja-bin/ninja" \
-	"$TEST" test-strchr 2>&1)
+	"$TEST" unit_string_jstr_cmpeq_jstr_cmpeq 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ] && [ -f "$TMP/ninja-called" ] &&
 	[ "$(count "$out" '^PASS')" -eq 4 ]; then
@@ -220,7 +220,7 @@ else
 fi
 out=$(JSTR_TEST_BINDIR="$B" JSTR_TEST_LOGDIR="$TMP/buildtool-make-logs" \
 	JSTR_TEST_SKIP_PARSER=1 JSTR_TEST_TIMES="$TMP/times" \
-	MAKE="$TMP/make-bin/make" "$TEST" --make test-strchr 2>&1)
+	MAKE="$TMP/make-bin/make" "$TEST" --make unit_string_jstr_cmpeq_jstr_cmpeq 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ] && [ -f "$TMP/make-called" ] &&
 	[ "$(count "$out" '^PASS')" -eq 4 ]; then
@@ -233,9 +233,9 @@ fi
 # ─── 12. suite binaries receive the individual test key ───
 B=$TMP/selector
 for v in v0 v1 v2 v3; do
-	suitebin "$B" root "$v" 'case "${1-}" in test-strchr) exit 0 ;; *) echo "missing selector: ${1-none}" >&2; exit 4 ;; esac'
+	suitebin "$B" string "$v" 'case "${1-}" in unit_string_jstr_cmpeq_jstr_cmpeq) exit 0 ;; *) echo "missing selector: ${1-none}" >&2; exit 4 ;; esac'
 done
-out=$(run "$B" "$TMP/selector-logs" test-strchr)
+out=$(run "$B" "$TMP/selector-logs" unit_string_jstr_cmpeq_jstr_cmpeq)
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(count "$out" '^PASS')" -eq 4 ]; then
 	ok 'suite binaries receive the individual test selector'
@@ -247,12 +247,12 @@ fi
 # ─── 13. --variant restricts the run to one variant ───
 B=$TMP/variant
 for v in v0 v1 v2 v3; do
-	passsuite "$B" root "$v"
+	passsuite "$B" string "$v"
 done
-out=$(run "$B" "$TMP/variant-logs" --variant v0 test-strchr)
+out=$(run "$B" "$TMP/variant-logs" --variant v0 unit_string_jstr_cmpeq_jstr_cmpeq)
 rc=$?
 if [ "$rc" -eq 0 ] && [ "$(count "$out" '^PASS')" -eq 1 ] &&
-	printf '%s\n' "$out" | grep -q '^PASS: test-strchr \[fast\]'; then
+	printf '%s\n' "$out" | grep -q '^PASS: unit_string_jstr_cmpeq_jstr_cmpeq \[fast\]'; then
 	ok '--variant runs a single variant'
 else
 	bad "--variant (rc=$rc, output follows)"
@@ -260,7 +260,7 @@ else
 fi
 
 # ─── 14. invalid --variant is rejected ───
-out=$(run "$TMP/pass" "$TMP/pass-logs" --variant v9 test-strchr)
+out=$(run "$TMP/pass" "$TMP/pass-logs" --variant v9 unit_string_jstr_cmpeq_jstr_cmpeq)
 rc=$?
 if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -q 'invalid variant'; then
 	ok 'invalid --variant is rejected'

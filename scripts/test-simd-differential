@@ -7,7 +7,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 CC=${CC:-cc}
-SRC=tests/integration/simd_nosimd_differential.c
+SRC=test/integration/simd_nosimd_differential/jstr/main.c
 OUTDIR=build/simd-differential
 CFLAGS="-std=c99 -O2 -Wall -Wextra -D_XOPEN_SOURCE=700"
 

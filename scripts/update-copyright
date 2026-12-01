@@ -4,7 +4,7 @@ PS4='' set -e
 
 cd "$(dirname "$0")" || exit
 #shellcheck disable=SC2005
-for file in $(echo ../* ../include/* ../bin/* ../tests/*); do
+for file in $(echo ../* ../include/* ../bin/*; find ../test -type f \( -name '*.c' -o -name '*.h' \) -print); do
 	test -f "$file" && echo "$(python3 ./update_copyright.py "$file")" >"$file" &
 done
 wait

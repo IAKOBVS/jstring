@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Final, cast
 
 ROOT: Final = Path(__file__).resolve().parent.parent
-TOUCH: Final[str] = "tests/string/jstr_strnchr.c"
+TOUCH: Final[str] = "test/unit/string/jstr_strnchr/jstr_strnchr.c"
 CASE_CHOICES: Final[list[str]] = ["full", "noop", "incr", "all"]
 SYSTEM_CHOICES: Final[list[str]] = ["make", "ninja", "both"]
 

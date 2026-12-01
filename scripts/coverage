@@ -82,50 +82,88 @@ export LD_LIBRARY_PATH="$REPOROOT/build/lib"
 if [ "$SKIP_TEST" != "1" ]; then
 	echo "=== Running tests ==="
 	mkdir -p build/tests
-	TEST_CFLAGS="-std=c99 -Wall -Wextra -Wno-unused-result -O0 -g --coverage -D_XOPEN_SOURCE=700 -I$REPOROOT/tests"
+	TEST_CFLAGS="-std=c99 -Wall -Wextra -Wno-unused-result -O0 -g --coverage -D_XOPEN_SOURCE=700 -iquote $REPOROOT/test/include -iquote $REPOROOT/build/include/jstr"
 
 	testdir=$(mktemp -d "$REPOROOT/build/tests/.run.XXXXXX")
 	export REPOROOT TEST_CFLAGS testdir
-	# Shared implementation for the fuzz tests (no main of its own).
 	$CC -DJSTR_DECL_ONLY -include "$REPOROOT/build/include/jstr/jstr.h" \
-		-iquote "$REPOROOT/build/include/jstr" \
-		-c tests/fuzz-regex.c -o build/tests/fuzz-regex.o $TEST_CFLAGS
-	# Mirror the main harness: discover every tests/**/*.c, key by relative
-	# path (slashes become underscores), and honour the impl/fuzz variants.
-	find tests/ -type f -name '*.c' \
-		! -name 'fuzz-regex.c' \
-		! -name 'repro_crash.c' ! -name 'repro-replace-color.c' \
-		-print0 | xargs -0 -P "$MAX_JOBS" -I{} sh -c '
+		-iquote "$REPOROOT/build/include/jstr" -iquote "$REPOROOT/test/include" \
+		-c test/support/fuzz-regex.c -o build/tests/fuzz-regex.o $TEST_CFLAGS
+	$CC $TEST_CFLAGS -c "$REPOROOT/scripts/test-registry.c" -o "build/tests/test-registry.o"
+
+	: >"$testdir/sources"
+	{
+		find "$REPOROOT/test/unit" -type f -name '*.c' -print
+		find "$REPOROOT/test/integration" -type f -name '*.c' \
+			! -path "$REPOROOT/test/integration/simd_nosimd_differential/simd_nosimd_differential.c" -print
+	} | LC_ALL=C sort >"$testdir/source-list"
+
+	cat "$testdir/source-list" | xargs -r -P "$MAX_JOBS" -I{} sh -c '
 		src="$1"
-		tbase=${src#tests/}
-		tbase=${tbase%.c}
-		tbase=$(printf "%s" "$tbase" | tr "/" "_")
-		case "$src" in
-			tests/impl/*) decl="-DJSTR_IMPLEMENTATION=1" ;;
+		rel=${src#"$REPOROOT/test/"}
+		key=${rel%.c}
+		key=$(printf "%s" "$key" | tr "/" "_")
+		sym=$(printf "%s" "$key" | tr "-" "_")
+		group=${rel%/*}
+		group=${group#unit/}
+		group=${group#integration/}
+		group=${group%/*}
+		[ -n "$group" ] || group=root
+		group=$(printf "%s" "$group" | tr "/" "_")
+		case "$group" in
+			impl) decl="-DJSTR_IMPLEMENTATION=1" ;;
 			*) decl="-DJSTR_DECL_ONLY" ;;
 		esac
-		extra=""
-		if grep -q "fuzz-regex\.h" "$src"; then
-			extra="build/tests/fuzz-regex.o"
-		fi
+		argv=0
+		if grep -q "main.int argc" "$src"; then argv=1; fi
+		entry=jstr_test_${sym}_main
 		$CC $decl -include "$REPOROOT/build/include/jstr/jstr.h" \
-			-iquote "$REPOROOT/build/include/jstr" \
-			-c "$src" -o "build/tests/$tbase.o" \
-			$TEST_CFLAGS 2>"$testdir/$tbase.err" || {
-				echo "compile $tbase" > "$testdir/$tbase.status"
+			-include "$REPOROOT/scripts/test-registry.h" \
+			-Dmain=$entry -DJSTR_TEST_ENTRY=$entry \
+			-DJSTR_TEST_KEY="\"$key\"" -DJSTR_TEST_ARGV=$argv \
+			-c "$src" -o "build/tests/$key.o" \
+			$TEST_CFLAGS 2>"$testdir/$key.err" || {
+				echo "compile $key" > "$testdir/$key.status"
 				exit 1
 			}
-		$CC "build/tests/$tbase.o" $extra -o "build/tests/$tbase" \
-			$TEST_CFLAGS -L"$REPOROOT/build/lib" -ljstr 2>>"$testdir/$tbase.err" || {
-				echo "link $tbase" > "$testdir/$tbase.status"
-				exit 1
-			}
-		if "build/tests/$tbase" >/dev/null 2>&1; then
-			echo "ok $tbase" > "$testdir/$tbase.status"
-		else
-			echo "runtime $tbase" > "$testdir/$tbase.status"
-		fi
+		fuzz=0
+		if grep -q "fuzz-regex\.h" "$src"; then fuzz=1; fi
+		printf "%s %s %s\n" "$group" "$key" "$fuzz" >> "$testdir/groups"
+		printf "%s %s\n" "$group" "$src" >> "$testdir/sources"
 	' _ {}
+
+	LC_ALL=C sort -u "$testdir/groups" >"$testdir/groups.sorted" || true
+	cut -d" " -f1 "$testdir/groups.sorted" | LC_ALL=C sort -u | while IFS= read -r group; do
+		objs=""
+		fuzz=0
+		while IFS=" " read -r g key isfuzz; do
+			[ "$g" = "$group" ] || continue
+			objs="$objs build/tests/$key.o"
+			[ "$isfuzz" = 1 ] && fuzz=1
+		done <"$testdir/groups.sorted"
+		extra=""
+		[ "$fuzz" = 1 ] && extra="build/tests/fuzz-regex.o"
+		ldflags=""
+		[ "$group" = impl ] && ldflags="-Wl,--allow-multiple-definition"
+		$CC $objs build/tests/test-registry.o $extra -o "build/tests/$group" \
+			$TEST_CFLAGS $ldflags -L"$REPOROOT/build/lib" -ljstr 2>"$testdir/link.$group.err" || {
+				while IFS=" " read -r g key isfuzz; do
+					[ "$g" = "$group" ] || continue
+					echo "link $key" > "$testdir/$key.status"
+				done <"$testdir/groups.sorted"
+				continue
+			}
+	done
+
+	while IFS=" " read -r group key isfuzz; do
+		[ -f "$testdir/$key.status" ] && continue
+		if "build/tests/$group" "$key" >/dev/null 2>&1; then
+			echo "ok $key" > "$testdir/$key.status"
+		else
+			echo "runtime $key" > "$testdir/$key.status"
+		fi
+	done <"$testdir/groups.sorted"
+
 	passed=0
 	failed=0
 	for sf in "$testdir"/*.status; do
@@ -140,7 +178,7 @@ if [ "$SKIP_TEST" != "1" ]; then
 			;;
 		link)
 			echo "  FAIL (link): $name"
-			head -3 "$testdir/$name.err" 2>/dev/null
+			head -3 "$testdir/link.$group.err" 2>/dev/null
 			failed=$((failed + 1))
 			;;
 		runtime)
@@ -149,6 +187,7 @@ if [ "$SKIP_TEST" != "1" ]; then
 			;;
 		esac
 	done
+	cp "$testdir/sources" build/tests/source-map
 	rm -rf "$testdir"
 	echo "  Tests: $passed passed, $failed failed"
 fi
@@ -192,13 +231,10 @@ mv "$REPOROOT"/*.gcov "$COVERAGE_DIR/lib/" 2>/dev/null || true
 rename_gcov_files "$COVERAGE_DIR/lib" "lib_" "$COVERAGE_DIR"
 
 # Remove and regenerate test coverage (from REPOROOT so Source: paths resolve correctly)
-for gcda in "$REPOROOT"/build/tests/*.gcda; do
-	[ -f "$gcda" ] || continue
-	tbase=$(basename "$gcda" .gcda)
-	tsrc="$REPOROOT/tests/${tbase}.c"
+while IFS=" " read -r group tsrc; do
 	[ -f "$tsrc" ] || continue
 	gcov -p "$tsrc" --object-directory "$REPOROOT/build/tests" 2>/dev/null || true
-done
+done <"$REPOROOT/build/tests/source-map"
 mv "$REPOROOT"/*.gcov "$COVERAGE_DIR/test/" 2>/dev/null || true
 rename_gcov_files "$COVERAGE_DIR/test" "test_" "$COVERAGE_DIR" path
 rm -rf "$COVERAGE_DIR/lib" "$COVERAGE_DIR/test"

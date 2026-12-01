@@ -37,15 +37,16 @@ PARSER_SRC: Final = (
 )
 TEST_REG_HDR: Final = ROOT / "scripts/test-registry.h"
 TEST_REG_SRC: Final = ROOT / "scripts/test-registry.c"
-FUZZ_SRC: Final = ROOT / "tests/fuzz-regex.c"
-DIFF_SRC: Final = ROOT / "tests/integration/simd_nosimd_differential.c"
-EXCLUDED_TESTS: Final = frozenset(
-    {
-        ROOT / "tests/fuzz-regex.c",
-        ROOT / "tests/repro_crash.c",
-        ROOT / "tests/repro-replace-color.c",
-    }
+TEST_ROOT: Final = ROOT / "test"
+TEST_INCLUDE: Final = TEST_ROOT / "include"
+UNIT_ROOT: Final = TEST_ROOT / "unit"
+INTEGRATION_ROOT: Final = TEST_ROOT / "integration"
+SUPPORT_ROOT: Final = TEST_ROOT / "support"
+FUZZ_SRC: Final = SUPPORT_ROOT / "fuzz-regex.c"
+DIFF_SRC: Final = (
+    INTEGRATION_ROOT / "simd_nosimd_differential/jstr/main.c"
 )
+EXCLUDED_TESTS: Final = frozenset({DIFF_SRC})
 SKIP_WRAPPERS: Final = frozenset(
     {
         ROOT / "include/struct.h",
@@ -190,13 +191,17 @@ def rel_to(path: Path, root: Path, suffix: str) -> str:
     return text[: -len(suffix)]
 
 
+def testrel(src: Path) -> str:
+    return rel_to(src, TEST_ROOT, ".c")
+
+
 def testkey(src: Path) -> str:
-    return rel_to(src, ROOT / "tests", ".c").replace(os.sep, "_")
+    return testrel(src).replace(os.sep, "_")
 
 
 def testgroup(src: Path) -> str:
-    parts = rel_to(src, ROOT / "tests", ".c").split(os.sep)
-    return "_".join(parts[:-1]) if len(parts) > 1 else "root"
+    parts = testrel(src).split(os.sep)
+    return "_".join(parts[1:-2]) if len(parts) > 3 else "root"
 
 
 def testentry(key: str) -> str:
@@ -236,12 +241,11 @@ def discover() -> Sources:
     testsrc = tuple(
         sorted(
             p
-            for p in (ROOT / "tests").rglob("*.c")
+            for p in [*UNIT_ROOT.rglob("*.c"), *INTEGRATION_ROOT.rglob("*.c")]
             if p not in EXCLUDED_TESTS
         )
     )
-    impl = ROOT / "tests/impl"
-    groups = tuple(sorted({testgroup(p) for p in testsrc if p.parent != impl}))
+    groups = tuple(sorted({testgroup(p) for p in testsrc}))
     fuzz_tests: set[Path] = set()
     test_argv: set[Path] = set()
     for src in testsrc:
@@ -324,11 +328,12 @@ def emit_rules(
         + cfg.test_sanitize
         + " -D_XOPEN_SOURCE=700"
     )
+    test_iquote = "-iquote %s -iquote %s" % (hdrgen, TEST_INCLUDE)
     for name, flags, _ in TEST_VARIANTS:
         tv = flags.replace("$", "$$")
         for rule, decl in (
-            (f"{p}cc_test_{name}", "-DJSTR_DECL_ONLY -include %s -iquote %s" % (hdrgen / "jstr.h", hdrgen)),
-            (f"{p}cc_test_impl_{name}", "-DJSTR_IMPLEMENTATION=1 -include %s -iquote %s" % (hdrgen / "jstr.h", hdrgen)),
+            (f"{p}cc_test_{name}", "-DJSTR_DECL_ONLY -include %s %s" % (hdrgen / "jstr.h", test_iquote)),
+            (f"{p}cc_test_impl_{name}", "-DJSTR_IMPLEMENTATION=1 -include %s %s" % (hdrgen / "jstr.h", test_iquote)),
         ):
             w(f"rule {rule}")
             w(
@@ -338,23 +343,28 @@ def emit_rules(
             w("  depfile = $out.d")
             w("  deps = gcc")
             w("")
-        w(f"rule {p}cc_suite_test_{name}")
-        w(
-            "  command = %s %s %s %s -include %s -Dmain=$test_entry "
-            "-DJSTR_TEST_ENTRY=$test_entry "
-            '-DJSTR_TEST_KEY=\\"$test_key\\" -DJSTR_TEST_ARGV=$test_argv '
-            "-MMD -MP -MF $out.d -c $in -o $out"
-            % (
-                join_tokens(cc),
-                join_tokens(test_base),
-                tv,
-                join_tokens("-DJSTR_DECL_ONLY -include %s -iquote %s" % (hdrgen / "jstr.h", hdrgen)),
-                shq(TEST_REG_HDR),
+        for rule, decl in (
+            (f"{p}cc_suite_test_{name}", "-DJSTR_DECL_ONLY"),
+            (f"{p}cc_suite_test_impl_{name}", "-DJSTR_IMPLEMENTATION=1"),
+        ):
+            w(f"rule {rule}")
+            w(
+                "  command = %s %s %s %s %s -include %s -Dmain=$test_entry "
+                "-DJSTR_TEST_ENTRY=$test_entry "
+                '-DJSTR_TEST_KEY=\\"$test_key\\" -DJSTR_TEST_ARGV=$test_argv '
+                "-MMD -MP -MF $out.d -c $in -o $out"
+                % (
+                    join_tokens(cc),
+                    join_tokens(test_base),
+                    tv,
+                    join_tokens(decl),
+                    join_tokens("-include %s %s" % (hdrgen / "jstr.h", test_iquote)),
+                    shq(TEST_REG_HDR),
+                )
             )
-        )
-        w("  depfile = $out.d")
-        w("  deps = gcc")
-        w("")
+            w("  depfile = $out.d")
+            w("  deps = gcc")
+            w("")
         w(f"rule {p}cc_reg_{name}")
         w(
             "  command = %s %s %s -MMD -MP -MF $out.d -c $in -o $out"
@@ -366,6 +376,18 @@ def emit_rules(
         w(f"rule {p}ld_test_{name}")
         w(
             "  command = %s %s %s $in -L%s -Wl,-rpath,%s -ljstr -o $out"
+            % (
+                join_tokens(cc),
+                join_tokens(test_base),
+                tv,
+                shq(cfg.build / "lib"),
+                shq(cfg.build / "lib"),
+            )
+        )
+        w("")
+        w(f"rule {p}ld_test_impl_{name}")
+        w(
+            "  command = %s %s %s $in -Wl,--allow-multiple-definition -L%s -Wl,-rpath,%s -ljstr -o $out"
             % (
                 join_tokens(cc),
                 join_tokens(test_base),
@@ -460,52 +482,30 @@ def emit_config(
 
     testbins: list[str] = []
     suite_members: dict[str, list[Path]] = {g: [] for g in src.groups}
-    impl = ROOT / "tests/impl"
     for test_src in src.testsrc:
         key = testkey(test_src)
-        is_impl = test_src.parent == impl
-        if not is_impl:
-            suite_members[testgroup(test_src)].append(test_src)
+        group = testgroup(test_src)
+        suite_members[group].append(test_src)
+        rule = "cc_suite_test_impl" if group == "impl" else "cc_suite_test"
         for name, _, _ in TEST_VARIANTS:
             obj = test_objdir / f"{key}_{name}.o"
             jstrh = hdrgen / "jstr.h"
-            if is_impl:
-                w(
-                    "build %s: %scc_test_impl_%s %s | %s || %s"
-                    % (
-                        np(obj),
-                        p,
-                        name,
-                        np(test_src),
-                        np(jstrh),
-                        " ".join(np(g) for g in all_gens),
-                    )
+            w(
+                "build %s: %s%s_%s %s | %s %s || %s"
+                % (
+                    np(obj),
+                    p,
+                    rule,
+                    name,
+                    np(test_src),
+                    np(jstrh),
+                    np(TEST_REG_HDR),
+                    " ".join(np(g) for g in all_gens),
                 )
-                binp = test_bindir / f"{key}_{name}"
-                inputs = [np(obj)]
-                if test_src in src.fuzz_tests:
-                    inputs.append(np(test_objdir / f"fuzz-regex_{name}.o"))
-                w(
-                    "build %s: %sld_test_%s %s || %s"
-                    % (np(binp), p, name, " ".join(inputs), np(lib))
-                )
-                testbins.append(np(binp))
-            else:
-                w(
-                    "build %s: %scc_suite_test_%s %s | %s %s || %s"
-                    % (
-                        np(obj),
-                        p,
-                        name,
-                        np(test_src),
-                        np(jstrh),
-                        np(TEST_REG_HDR),
-                        " ".join(np(g) for g in all_gens),
-                    )
-                )
-                w("  test_entry = %s" % testentry(key))
-                w("  test_key = %s" % key)
-                w("  test_argv = %d" % (1 if test_src in src.test_argv else 0))
+            )
+            w("  test_entry = %s" % testentry(key))
+            w("  test_key = %s" % key)
+            w("  test_argv = %d" % (1 if test_src in src.test_argv else 0))
 
     for name, _, _ in TEST_VARIANTS:
         w(
@@ -534,9 +534,10 @@ def emit_config(
             if any(t in src.fuzz_tests for t in suite_members[group]):
                 inputs.append(np(test_objdir / f"fuzz-regex_{name}.o"))
             binp = test_bindir / f"{group}_{name}"
+            ld_rule = "ld_test_impl" if group == "impl" else "ld_test"
             w(
-                "build %s: %sld_test_%s %s || %s"
-                % (np(binp), p, name, " ".join(inputs), np(lib))
+                "build %s: %s%s_%s %s || %s"
+                % (np(binp), p, ld_rule, name, " ".join(inputs), np(lib))
             )
             testbins.append(np(binp))
 
@@ -691,8 +692,8 @@ def generate(output: Path = NINJA_FILE) -> None:
     w("")
     output.write_text("\n".join(out), encoding="utf-8")
     print(
-        "build.py: wrote %s (%d test binaries, %d variants)"
-        % (output, len(src.testsrc) * len(TEST_VARIANTS), len(TEST_VARIANTS)),
+        "build.py: wrote %s (%d suite binaries, %d variants)"
+        % (output, len(src.groups) * len(TEST_VARIANTS), len(TEST_VARIANTS)),
         file=sys.stderr,
     )
 
@@ -763,19 +764,18 @@ def save_times(path: Path, measured: dict[str, int]) -> None:
 
 def find_tests(cfg: BuildConfig, filters: Sequence[str]) -> list[TestRecord]:
     src = discover()
-    impl = ROOT / "tests/impl"
     records: list[TestRecord] = []
     for source in src.testsrc:
         key = testkey(source)
         if filters:
             normalized = []
             for value in filters:
-                value = value.removeprefix("./").removeprefix("tests/")
+                value = value.removeprefix("./").removeprefix("tests/").removeprefix("test/")
                 value = value.removesuffix(".c").replace("/", "_")
                 normalized.append(value)
             if not any(part in key for part in normalized):
                 continue
-        prefix = key if source.parent == impl else testgroup(source)
+        prefix = testgroup(source)
         for name, _, label in TEST_VARIANTS:
             records.append(
                 TestRecord(
@@ -1032,7 +1032,15 @@ def test_one(args: CliArgs) -> int:
         cc = compiler()
         src = Path(src_arg)
         flags = shlex.split(flags_arg)
-        decl = ["-DJSTR_DECL_ONLY", "-include", str(hdrgen / "jstr.h"), "-iquote", str(hdrgen)]
+        decl = [
+            "-DJSTR_DECL_ONLY",
+            "-include",
+            str(hdrgen / "jstr.h"),
+            "-iquote",
+            str(hdrgen),
+            "-iquote",
+            str(TEST_INCLUDE),
+        ]
         base = shlex.split(join_tokens(cc)) + ["-std=c99", *flags, *decl]
         obj = tmp / (src.stem + ".o")
         exe = tmp / src.stem
