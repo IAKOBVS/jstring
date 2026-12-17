@@ -37,5 +37,18 @@ main(void)
 	assert(jstr_chk(ret));
 	assert(s == NULL);
 	assert(cap == 0);
+
+	/* The growth loop must detect that doubling would overflow instead of
+	 * wrapping around to a small capacity. */
+	ret = jstr_reservealways(&s, &sz, &cap, (size_t)-1);
+	assert(jstr_chk(ret));
+	assert(s == NULL);
+	assert(cap == 0);
+
+	ret = jstr_reserve(&s, &sz, &cap, (size_t)-1);
+	assert(jstr_chk(ret));
+	assert(s == NULL);
+	assert(cap == 0);
+
 	return 0;
 }

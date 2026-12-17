@@ -137,6 +137,117 @@ main(void)
 		print_case("rplc", ci, hl, nl, digest(hs, hl), digest(ne, nl),
 		           0, hl, digest(rplc, hl), 0);
 		free(rplc);
+
+		const int nc = nl ? (unsigned char)ne[0] : 'a';
+		const int nca = nl ? (unsigned char)ne[nl / 2] : 'A';
+		const size_t bound = hl ? (hl + nl) % (hl + 1) : 0;
+
+		const void *mr = jstr_memrchr(mhs, nc, hl);
+		print_case("memrchr", ci, hl, nl, digest(mhs, hl), digest(ne, nl),
+		           mr ? (long long)((const unsigned char *)mr - mhs) : -1, 0, 0, 0);
+		const void *mrn = jstr_memrchrnul(mhs, nc, hl);
+		print_case("memrchrnul", ci, hl, nl, digest(mhs, hl), digest(ne, nl),
+		           (long long)((const unsigned char *)mrn - mhs), 0, 0, 0);
+
+		const void *mc = jstr_memcasechr(hs, nca, hl);
+		print_case("memcasechr", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           mc ? (long long)((const char *)mc - hs) : -1, 0, 0, 0);
+		const char *scn = jstr_strcasechrnul(hs, nc);
+		print_case("strcasechrnul", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           (long long)(scn - hs), 0, 0, 0);
+		const char *sc = jstr_strcasechr(hs, nc);
+		print_case("strcasechr", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           sc ? (long long)(sc - hs) : -1, 0, 0, 0);
+		const char *sn = jstr_strnchr(hs, nc, bound);
+		print_case("strnchr", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           sn ? (long long)(sn - hs) : -1, 0, 0, 0);
+		const char *snc = jstr_strncasechr(hs, nc, bound);
+		print_case("strncasechr", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           snc ? (long long)(snc - hs) : -1, 0, 0, 0);
+
+		print_case("countchr", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, jstr_countchr_len(hs, nc, hl), 0, 0);
+		print_case("count", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, jstr_count_len(hs, hl, ne, nl), 0, 0);
+
+		const void *mrm = jstr_memrmem(mhs, hl, mne, nl);
+		print_case("memrmem", ci, hl, nl, digest(mhs, hl), digest(mne, nl),
+		           mrm ? (long long)((const unsigned char *)mrm - mhs) : -1, 0, 0, 0);
+		const char *srs = jstr_strrstr_len(hs, hl, ne, nl);
+		print_case("strrstr", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           srs ? (long long)(srs - hs) : -1, 0, 0, 0);
+		const char *scs = jstr_strcasestr_len(hs, hl, ne, nl);
+		print_case("strcasestr", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           scs ? (long long)(scs - hs) : -1, 0, 0, 0);
+		const char *sns = jstr_strnstr_len(hs, hl, ne, nl, bound);
+		print_case("strnstr", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           sns ? (long long)(sns - hs) : -1, 0, 0, 0);
+
+		print_case("starts", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, 0, 0, !!jstr_starts_len(hs, hl, ne, nl));
+		print_case("ends", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, 0, 0, !!jstr_ends_len(hs, hl, ne, nl));
+
+		const char *rp = jstr_mempbrk(hs, "xyz", hl);
+		print_case("mempbrk", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           rp ? (long long)(rp - hs) : -1, 0, 0, 0);
+		print_case("memspn", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, jstr_memspn(hs, "abc", hl), 0, 0);
+		print_case("memcspn", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, jstr_memcspn(hs, "xyz", hl), 0, 0);
+		print_case("strrspn", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, jstr_strrspn_len(hs, "abc", hl), 0, 0);
+		print_case("strrcspn", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, jstr_strrcspn_len(hs, "xyz", hl), 0, 0);
+
+		char *up = alloc_copy(hs, hl);
+		jstr_toupperstr_len(up, hl);
+		print_case("upper", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, hl, digest(up, hl), 0);
+		free(up);
+
+		char *rev = alloc_copy(hs, hl);
+		jstr_rev_len(rev, hl);
+		print_case("rev", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           0, hl, digest(rev, hl), 0);
+		free(rev);
+
+		char *trim = alloc_copy(hs, hl);
+		const char *const tp = jstr_trim_len_p(trim, hl);
+		print_case("trim", ci, hl, nl, digest(hs, hl), digest(ne, nl),
+		           (long long)(tp - trim), strlen(tp), digest(tp, strlen(tp)), 0);
+		free(trim);
+	}
+
+	/* Bounded property loop: random lengths and binary data, including
+	 * needles copied out of the haystack so hits land at odd offsets. */
+	for (size_t it = 0; it < 128; ++it) {
+		const size_t hl = (size_t)(rnd() % (DIFF_MAX_LEN + 1));
+		const size_t nl = (size_t)(rnd() % (DIFF_MAX_LEN + 1));
+		unsigned char rhs[DIFF_MAX_LEN + 1];
+		unsigned char rne[DIFF_MAX_LEN + 1];
+		for (size_t i = 0; i < hl; ++i)
+			rhs[i] = (unsigned char)('a' + rnd() % 26);
+		for (size_t i = 0; i < nl; ++i)
+			rne[i] = (unsigned char)('a' + rnd() % 26);
+		if (nl && nl <= hl && (it & 1))
+			memcpy(rne, rhs + (rnd() % (hl - nl + 1)), nl);
+		const int rc = nl ? rne[0] : 'q';
+
+		const void *a1 = jstr_memmem(rhs, hl, rne, nl);
+		print_case("r_memmem", it, hl, nl, digest(rhs, hl), digest(rne, nl),
+		           a1 ? (long long)((const unsigned char *)a1 - rhs) : -1, 0, 0, 0);
+		const void *a2 = jstr_memrchr(rhs, rc, hl);
+		print_case("r_memrchr", it, hl, nl, digest(rhs, hl), digest(rne, nl),
+		           a2 ? (long long)((const unsigned char *)a2 - rhs) : -1, 0, 0, 0);
+		const void *a3 = jstr_memcasechr(rhs, rc, hl);
+		print_case("r_memcasechr", it, hl, nl, digest(rhs, hl), digest(rne, nl),
+		           a3 ? (long long)((const unsigned char *)a3 - rhs) : -1, 0, 0, 0);
+		const char *a4 = jstr_strstr_len((const char *)rhs, hl, (const char *)rne, nl);
+		print_case("r_strstr", it, hl, nl, digest(rhs, hl), digest(rne, nl),
+		           a4 ? (long long)(a4 - (const char *)rhs) : -1, 0, 0, 0);
+		print_case("r_count", it, hl, nl, digest(rhs, hl), digest(rne, nl),
+		           0, jstr_count_len((const char *)rhs, hl, (const char *)rne, nl), 0, 0);
 	}
 
 	return EXIT_SUCCESS;

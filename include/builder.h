@@ -771,7 +771,8 @@ jstr_assignnchr_unsafe_p(char *s, int c, size_t n) JSTR_NOEXCEPT
  * \param[in,out] cap Non-NULL pointer to capacity.
  * \param[in] c Fill character.
  * \param[in] n Number of copies.
- * \return JSTR_RET_SUCC on success; JSTR_RET_ERR if growth allocation fails (n > *sz).
+ * \return JSTR_RET_SUCC on success; JSTR_RET_ERR if growth allocation fails
+ *         or n + 1 overflows (n > *sz).
  * \pre s, sz and cap are non-NULL.
  * \note n == 0 empties the buffer.
  */
@@ -781,6 +782,8 @@ jstr_assignnchr(char *R *R s, size_t *R sz, size_t *R cap, int c, size_t n) JSTR
 #	ifdef JSTR_IMPLEMENTATION
 {
 	if (jstr_unlikely(n > *sz)) {
+		if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(n, 1)))
+			JSTR_RETURN_ERR(JSTR_RET_ERR);
 		if (jstr_chk(jstr_reservealways(s, sz, cap, n + 1)))
 			JSTR_RETURN_ERR(JSTR_RET_ERR);
 	}
