@@ -95,7 +95,7 @@ if [ "$SKIP_TEST" != "1" ]; then
 	{
 		find "$REPOROOT/test/unit" -type f -name '*.c' -print
 		find "$REPOROOT/test/integration" -type f -name '*.c' \
-			! -path "$REPOROOT/test/integration/simd_nosimd_differential/simd_nosimd_differential.c" -print
+			! -path "$REPOROOT/test/integration/simd_nosimd_differential/jstr/main.c" -print
 	} | LC_ALL=C sort >"$testdir/source-list"
 
 	cat "$testdir/source-list" | xargs -r -P "$MAX_JOBS" -I{} sh -c '

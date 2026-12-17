@@ -2,6 +2,8 @@ build
 build-nosimd/
 build-asan-ubsan/
 build-tsan-ubsan/
+build-analyzer/
+build-musl/
 out/
 bench/result*
 *.gcov*
