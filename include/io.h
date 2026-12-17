@@ -1351,19 +1351,18 @@ typedef enum jstr_internal_io_ftw_state_ty {
  *   reentrant when callers serialize their own traversal data.
  * @note SKIP_SUBTREE and SKIP_SIBLINGS at the root are downgraded to the continue state; unrecognized codes mean ERROR at the root but STOP when nested.
  */
-static jstr_internal_io_ftw_state_ty
+static JSTR_ATTR_INLINE
+jstr_internal_io_ftw_state_ty
 jstr_internal_io_ftw_map_callback(int ret, int actionretval, int at_root, jstr_internal_io_ftw_state_ty on_continue)
 {
 	if (!actionretval)
 		return jstr_chk(ret) ? JSTR_INTERNAL_IO_FTW_ERROR : on_continue;
-	if (ret == JSTR_IO_FTW_RET_CONTINUE)
-		return on_continue;
-	if (ret == JSTR_IO_FTW_RET_SKIP_SUBTREE)
-		return at_root ? on_continue : JSTR_INTERNAL_IO_FTW_NEXT;
-	if (ret == JSTR_IO_FTW_RET_SKIP_SIBLINGS)
-		return at_root ? on_continue : JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS;
-	if (ret == JSTR_IO_FTW_RET_STOP)
-		return JSTR_INTERNAL_IO_FTW_STOP;
+	switch (ret) {
+	case JSTR_IO_FTW_RET_CONTINUE: return on_continue;
+	case JSTR_IO_FTW_RET_SKIP_SUBTREE: return at_root ? on_continue : JSTR_INTERNAL_IO_FTW_NEXT;
+	case JSTR_IO_FTW_RET_SKIP_SIBLINGS: return at_root ? on_continue : JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS;
+	case JSTR_IO_FTW_RET_STOP: return JSTR_INTERNAL_IO_FTW_STOP;
+	}
 	/* Preserve the historical asymmetry: nested invalid values mean STOP,
 	 * root invalid values mean ERROR. */
 	return at_root ? JSTR_INTERNAL_IO_FTW_ERROR : JSTR_INTERNAL_IO_FTW_STOP;
@@ -1387,13 +1386,25 @@ jstr_internal_io_ftw_map_callback(int ret, int actionretval, int at_root, jstr_i
  *   Single-threaded use only; no shared state is read or written.
  * @note The fold keeps STOP and ERROR and discards the FINISH versus NEXT distinction for the parent frame.
  */
-static jstr_internal_io_ftw_state_ty
+static JSTR_ATTR_INLINE
+jstr_internal_io_ftw_state_ty
 jstr_internal_io_ftw_map_child(jstr_internal_io_ftw_state_ty child)
 {
-	if (child == JSTR_INTERNAL_IO_FTW_STOP || child == JSTR_INTERNAL_IO_FTW_ERROR)
-		return child;
-	return JSTR_INTERNAL_IO_FTW_NEXT;
+	switch (child) {
+	case JSTR_INTERNAL_IO_FTW_STOP:
+	case JSTR_INTERNAL_IO_FTW_ERROR: return child;
+	default: return JSTR_INTERNAL_IO_FTW_NEXT;
+	}
 }
+
+#		if JSTR_HAVE_DIRENT_D_NAMLEN
+#			define PATH_TOO_LONG(a, dirpath_len) \
+				jstr_unlikely(dirpath_len + JSTR_DIRENT_D_EXACT_NAMLEN(a->ftw.ep) >= JSTR_IO_PATH_MAX)
+#		else
+#			define PATH_TOO_LONG(a, dirpath_len)                                     \
+				jstr_unlikely(dirpath_len >= JSTR_IO_PATH_MAX - JSTR_IO_NAME_MAX) \
+				&& jstr_unlikely(dirpath_len + JSTR_DIRENT_D_EXACT_NAMLEN(a->ftw.ep) >= JSTR_IO_PATH_MAX)
+#		endif
 
 #	endif
 
@@ -1453,45 +1464,34 @@ jstr_internal_io_ftw_walk(struct jstr_internal_io_ftw_data *a, jstr_io_path_size
 		*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	}
-	int tmp;
 	while ((a->ftw.ep = readdir(dp))) {
 		/* Ignore hidden files. */
 		if (FLAG(JSTR_IO_FTW_NOHIDDEN)) {
 			if (a->ftw.ep->d_name[0] == '.')
 				goto next_entry;
-			/* Ignore "." and "..". */
 		} else {
+			/* Ignore "." and "..". */
 			if (a->ftw.ep->d_name[0] == '.' && (a->ftw.ep->d_name[1] == '\0' || (a->ftw.ep->d_name[1] == '.' && a->ftw.ep->d_name[2] == '\0')))
 				goto next_entry;
 		}
-#		if JSTR_HAVE_DIRENT_D_NAMLEN
-		if (jstr_unlikely(dirpath_len + JSTR_DIRENT_D_EXACT_NAMLEN(a->ftw.ep) >= JSTR_IO_PATH_MAX)) {
+		if (PATH_TOO_LONG(a, dirpath_len)) {
 			errno = ENAMETOOLONG;
 			closedir(dp);
 			*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
 			JSTR_RETURN_ERR(JSTR_RET_ERR);
 		}
-#		else
-		if (jstr_unlikely(dirpath_len >= JSTR_IO_PATH_MAX - JSTR_IO_NAME_MAX) && jstr_unlikely(dirpath_len + JSTR_DIRENT_D_EXACT_NAMLEN(a->ftw.ep) >= JSTR_IO_PATH_MAX)) {
-			errno = ENAMETOOLONG;
-			closedir(dp);
-			*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
-			JSTR_RETURN_ERR(JSTR_RET_ERR);
+		/* We must construct the full path for stat if we don't have *_at functions. */
+		if (!JSTR_HAVE_DIRENT_D_TYPE) {
+			if (!USE_ATFILE)
+				FILL_PATH_ALWAYS(a->ftw.dirpath_len, (char *)a->ftw.dirpath, dirpath_len, a->ftw.ep);
+			STAT_DO((struct stat *)a->ftw.st,
+			        dirfd,
+			        a->ftw.ep,
+			        a->ftw.dirpath,
+			        /* If stat fails. */
+			        if (FLAG(JSTR_IO_FTW_DIR | JSTR_IO_FTW_REG)) goto next_entry;
+			        else goto func;);
 		}
-#		endif
-#		if !JSTR_HAVE_DIRENT_D_TYPE
-		/* We must construct the full path for stat if we
-		 * don't have *_at functions. */
-		if (!USE_ATFILE)
-			FILL_PATH_ALWAYS(a->ftw.dirpath_len, (char *)a->ftw.dirpath, dirpath_len, a->ftw.ep);
-		STAT_DO((struct stat *)a->ftw.st,
-		        dirfd,
-		        a->ftw.ep,
-		        a->ftw.dirpath,
-		        /* If stat fails. */
-		        if (FLAG(JSTR_IO_FTW_DIR | JSTR_IO_FTW_REG)) goto next_entry;
-		        else goto func;);
-#		endif
 		if (IS_REG(a->ftw.ep, a->ftw.st))
 			goto reg;
 		if (IS_DIR(a->ftw.ep, a->ftw.st))
@@ -1543,11 +1543,10 @@ do_reg:
 		}
 func:
 		state = jstr_internal_io_ftw_map_callback(a->func(&a->ftw, a->func_args), (int)FLAG(JSTR_IO_FTW_ACTIONRETVAL), 0, JSTR_INTERNAL_IO_FTW_NEXT);
-		if (state == JSTR_INTERNAL_IO_FTW_NEXT)
-			goto next_entry;
-		if (state == JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS)
-			break;
-		if (state == JSTR_INTERNAL_IO_FTW_STOP) {
+		switch (state) {
+		case JSTR_INTERNAL_IO_FTW_NEXT: goto next_entry;
+		case JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS: goto end;
+		case JSTR_INTERNAL_IO_FTW_STOP:
 			*out_state = state;
 			closedir(dp);
 			return JSTR_RET_SUCC;
@@ -1569,13 +1568,11 @@ dir:
 		if (FLAG(JSTR_IO_FTW_REG) && !FLAG(JSTR_IO_FTW_DIR))
 			goto skip_fn;
 		state = jstr_internal_io_ftw_map_callback(a->func(&a->ftw, a->func_args), (int)FLAG(JSTR_IO_FTW_ACTIONRETVAL), 0, JSTR_INTERNAL_IO_FTW_RECURSE);
-		if (state == JSTR_INTERNAL_IO_FTW_RECURSE)
-			goto skip_fn;
-		if (state == JSTR_INTERNAL_IO_FTW_NEXT)
-			goto next_entry;
-		if (state == JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS)
-			break;
-		if (state == JSTR_INTERNAL_IO_FTW_STOP) {
+		switch (state) {
+		case JSTR_INTERNAL_IO_FTW_RECURSE: goto skip_fn;
+		case JSTR_INTERNAL_IO_FTW_NEXT: goto next_entry;
+		case JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS: goto end;
+		case JSTR_INTERNAL_IO_FTW_STOP:
 			*out_state = state;
 			closedir(dp);
 			return JSTR_RET_SUCC;
@@ -1592,25 +1589,24 @@ skip_fn:
 		int filefd = -1;
 		(void)filefd;
 		OPENAT(filefd, dirfd, a->ftw.ep->d_name, O_RDONLY | JSTR_INTERNAL_IO_O_DIRECTORY, goto next_entry);
-		{
-			jstr_internal_io_ftw_state_ty child_state = JSTR_INTERNAL_IO_FTW_FINISH;
-			tmp = jstr_internal_io_ftw_walk(a, a->ftw.dirpath_len, filefd, &child_state);
-			state = jstr_internal_io_ftw_map_child(child_state);
-			if (state == JSTR_INTERNAL_IO_FTW_STOP) {
-				*out_state = state;
-				closedir(dp);
-				return JSTR_RET_SUCC;
-			}
-			if (state == JSTR_INTERNAL_IO_FTW_ERROR || jstr_chk(tmp)) {
-				*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
-				closedir(dp);
-				JSTR_RETURN_ERR(JSTR_RET_ERR);
-			}
+		jstr_internal_io_ftw_state_ty child_state = JSTR_INTERNAL_IO_FTW_FINISH;
+		int tmp = jstr_internal_io_ftw_walk(a, a->ftw.dirpath_len, filefd, &child_state);
+		state = jstr_internal_io_ftw_map_child(child_state);
+		if (state == JSTR_INTERNAL_IO_FTW_STOP) {
+			*out_state = state;
+			closedir(dp);
+			return JSTR_RET_SUCC;
+		}
+		if (state == JSTR_INTERNAL_IO_FTW_ERROR || jstr_chk(tmp)) {
+			*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
+			closedir(dp);
+			JSTR_RETURN_ERR(JSTR_RET_ERR);
 		}
 next_entry:;
 	}
-	closedir(dp);
+end:;
 	*out_state = JSTR_INTERNAL_IO_FTW_FINISH;
+	closedir(dp);
 	return JSTR_RET_SUCC;
 }
 #	endif
@@ -1667,6 +1663,7 @@ jstr_internal_io_ftw_len(struct jstr_internal_io_ftw_data *a, jstr_io_path_size_
 #	undef STAT_OR_MODE
 #	undef JSTR_INTERNAL_IO_O_DIRECTORY
 #	undef FLAG
+#	undef PATH_TOO_LONG
 
 #	define FLAG(x) (jstr_io_ftw_flags & (x))
 
@@ -1731,15 +1728,15 @@ jstr_io_ftw_len(const char *R dirpath, jstr_io_path_size_ty dirpath_len, jstr_io
 		goto ftw;
 	}
 	data.ftw.dirpath_len = dirpath_len;
-#		if USE_ATFILE
-	if (jstr_unlikely(fstat(dirfd, &st))) {
-		CLOSE(dirfd, );
-		JSTR_RETURN_ERR(JSTR_RET_ERR);
+	if (USE_ATFILE) {
+		if (jstr_unlikely(fstat(dirfd, &st))) {
+			CLOSE(dirfd, );
+			JSTR_RETURN_ERR(JSTR_RET_ERR);
+		}
+	} else {
+		if (jstr_unlikely(stat(fulpath, &st)))
+			JSTR_RETURN_ERR(JSTR_RET_ERR);
 	}
-#		else
-	if (jstr_unlikely(stat(fulpath, &st)))
-		JSTR_RETURN_ERR(JSTR_RET_ERR);
-#		endif
 	/* If DIRPATH is a directory, call FUNC on directory when needed and
 	 * call ftw. */
 	if (jstr_likely(S_ISDIR(data.ftw.st->st_mode))) {
