@@ -696,6 +696,11 @@ def generate(output: Path = NINJA_FILE) -> None:
         % (output, len(src.groups) * len(TEST_VARIANTS), len(TEST_VARIANTS)),
         file=sys.stderr,
     )
+    if output == NINJA_FILE:
+        run(
+            [sys.executable, ROOT / "scripts/gen_compile_commands.py", "--no-build"],
+            check=False,
+        )
 
 
 def ensure_generated() -> None:
