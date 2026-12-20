@@ -5,6 +5,13 @@ cd "$(dirname "$0")/.."
 REPOROOT=$PWD
 export REPOROOT
 
+# Scope all gcov artifacts into one hidden directory instead of scattering
+# .gcda/.gcno across the build tree. GCOV_PREFIX mirrors the object paths under
+# $COVERAGE_ARTIFACTS after stripping the $REPOROOT prefix.
+COVERAGE_ARTIFACTS=$REPOROOT/.coverage
+export GCOV_PREFIX=$COVERAGE_ARTIFACTS
+export GCOV_PREFIX_STRIP=$(printf '%s\n' "$REPOROOT" | awk -F/ '{print NF - 1}')
+
 # Use ccache when available (CCACHE= disables it).
 : "${CC:=cc}"
 if [ -z "${CCACHE+set}" ]; then
@@ -221,11 +228,27 @@ rename_gcov_files() {
 	done
 }
 
+# Move .gcno notes (and any stray .gcda) beside the data files under .coverage.
+# GCOV_PREFIX only redirects runtime .gcda writes, so the notes are relocated
+# here to keep every gcov artifact in $COVERAGE_ARTIFACTS.
+scope_gcov_artifacts() {
+	for artifact in "$@"; do
+		[ -f "$artifact" ] || continue
+		rel=${artifact#"$REPOROOT"/}
+		dest=$COVERAGE_ARTIFACTS/$rel
+		mkdir -p "$(dirname "$dest")"
+		mv "$artifact" "$dest"
+	done
+}
+for dir in build/obj build/tests; do
+	scope_gcov_artifacts "$REPOROOT/$dir"/*.gcno "$REPOROOT/$dir"/*.gcda
+done
+
 # Run gcov for library modules (from REPOROOT so Source: paths resolve correctly)
-for gcda in "$REPOROOT"/build/obj/*.gcda; do
+for gcda in "$COVERAGE_ARTIFACTS"/build/obj/*.gcda; do
 	[ -f "$gcda" ] || continue
 	base=$(basename "$gcda" .gcda)
-	gcov -p "$REPOROOT/build/src/${base}.c" --object-directory "$REPOROOT/build/obj" 2>/dev/null || true
+	gcov -p "$REPOROOT/build/src/${base}.c" --object-directory "$COVERAGE_ARTIFACTS/build/obj" 2>/dev/null || true
 done
 mv "$REPOROOT"/*.gcov "$COVERAGE_DIR/lib/" 2>/dev/null || true
 rename_gcov_files "$COVERAGE_DIR/lib" "lib_" "$COVERAGE_DIR"
@@ -233,7 +256,7 @@ rename_gcov_files "$COVERAGE_DIR/lib" "lib_" "$COVERAGE_DIR"
 # Remove and regenerate test coverage (from REPOROOT so Source: paths resolve correctly)
 while IFS=" " read -r group tsrc; do
 	[ -f "$tsrc" ] || continue
-	gcov -p "$tsrc" --object-directory "$REPOROOT/build/tests" 2>/dev/null || true
+	gcov -p "$tsrc" --object-directory "$COVERAGE_ARTIFACTS/build/tests" 2>/dev/null || true
 done <"$REPOROOT/build/tests/source-map"
 mv "$REPOROOT"/*.gcov "$COVERAGE_DIR/test/" 2>/dev/null || true
 rename_gcov_files "$COVERAGE_DIR/test" "test_" "$COVERAGE_DIR" path

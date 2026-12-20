@@ -65,6 +65,27 @@ main(void)
 	RCHECK_EQ(len_of(rm, "abc\\", 4, 10), (size_t)-1);
 	RCHECK_EQ(len_of(rm, "\\1\\", 3, 10), (size_t)-1);
 
+	/* Inverted group bounds are an error. */
+	{
+		regmatch_t bad[10];
+		init_rm(bad);
+		bad[1].rm_so = 5;
+		bad[1].rm_eo = 2;
+		RCHECK_EQ(len_of(bad, "\\1", 2, 10), (size_t)-1);
+	}
+	/* Expanded-length arithmetic overflow / underflow guards. */
+	{
+		const unsigned char tpl[] = "\\1";
+		const unsigned char *tpl_e = tpl + sizeof tpl - 1;
+		regmatch_t m[10];
+		init_rm(m);
+		m[1].rm_so = 0;
+		m[1].rm_eo = 3;
+		RCHECK_EQ(jstr_internal_re_rplcbackrefstrlen(m, tpl, tpl_e, SIZE_MAX, 10), (size_t)-1);
+		m[1].rm_eo = 0;
+		RCHECK_EQ(jstr_internal_re_rplcbackrefstrlen(m, tpl, tpl_e, 1, 10), (size_t)-1);
+	}
+
 	/* Empty participating group shrinks by two bytes per reference. */
 	regmatch_t empty[10];
 	init_rm(empty);

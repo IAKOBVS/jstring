@@ -1179,6 +1179,7 @@ def main() -> int:
                 ROOT / "build-asan-ubsan",
                 ROOT / "build-tsan-ubsan",
                 ROOT / "build-analyzer",
+                ROOT / ".coverage",
                 NINJA_FILE,
                 ROOT / ".ninja_log",
                 ROOT / ".ninja_deps",

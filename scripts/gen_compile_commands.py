@@ -127,7 +127,9 @@ def generate_compile_commands(output: Path, no_build: bool) -> None:
     if not no_build:
         prepare()
     entries = parse_commands("\n".join(ninja_commands()))
-    output.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+    text = json.dumps(entries, indent=2) + "\n"
+    if not output.exists() or output.read_text(encoding="utf-8") != text:
+        output.write_text(text, encoding="utf-8")
     files = len({entry["file"] for entry in entries})
     print(
         "gen-compile-commands: wrote %s (%d entries, %d files)"

@@ -1,5 +1,6 @@
 build
 build-nosimd/
+.coverage/
 build-asan-ubsan/
 build-tsan-ubsan/
 build-analyzer/

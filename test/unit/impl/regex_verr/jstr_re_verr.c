@@ -2,9 +2,9 @@
 /* Copyright (c) 2023-2026 James Tirta Halim <tirtajames45 at gmail dot com> */
 
 /* RIGOR: va_list variant of the regex error printer. jstr_re_verr is static
- * in the implementation, hence JSTR_IMPLEMENTATION is defined here. */
+ * in the implementation; this lives under impl/ so the group build provides
+ * JSTR_IMPLEMENTATION. */
 
-#define JSTR_IMPLEMENTATION
 #define __STDC_NO_VLA__ 1
 
 #include <assert.h>
