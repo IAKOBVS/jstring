@@ -12,6 +12,7 @@ library fixes and now pass. Run them with `./scripts/test contradictions`.
 | readstdin-short-read.c | IO-8 | short `read()` treated as EOF | second pipe write is lost (`size == 5`, expected 10) |
 | regex-nmatch-clamp.c | RE-6 | caller-controlled `nmatch` forwarded to a fixed `regmatch_t rm[10]` | `nmatch = 1000` is not clamped (stack corruption) |
 | readstdin-empty.c | IO-8 | empty input policy differs from `readsystem` | empty stdin returns success instead of error |
+| ftw-root-stat.c | IO-2 | root `"/"` short-circuited with `goto ftw` before the `stat()` block | callback saw a stale regular-file `st_mode` instead of `S_IFDIR` |
 
 ## Retracted reports
 

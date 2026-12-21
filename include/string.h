@@ -1261,6 +1261,7 @@ jstr_memrmem(const void *hs, size_t hs_len, const void *ne, size_t ne_len) JSTR_
 	if (p == NULL || ne_len == 1)
 		return (void *)p;
 	hs_len = JSTR_DIFF((char *)p + ne_len, hs);
+	JSTR_ASSERT_DEBUG(hs_len >= ne_len, "memrmem: haystack shorter than needle after match.");
 	/* Use 8more for ne_len == 8 because it's faster (avoids masking). */
 	if (ne_len < 8)
 		return jstr_internal_memrmem_lt8((const unsigned char *)hs, hs_len, (const unsigned char *)ne, ne_len);

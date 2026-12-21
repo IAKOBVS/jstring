@@ -73,7 +73,7 @@ SAN_FLAGS: Final = {
 COVERAGE_CFLAGS: Final = (
     "-O0 -g -fno-inline -fno-default-inline -fPIC --coverage -std=c99 "
     "-Wall -Wextra -Wpedantic -Wsign-conversion -D_XOPEN_SOURCE=700 "
-    "-U__SSE2__ -U__AVX2__ -U__AVX512BW__"
+    "-DENABLE_ASSERTS -U__SSE2__ -U__AVX2__ -U__AVX512BW__"
 )
 BUILD_DEFAULT_TARGETS: Final[list[str]] = ["lib"]
 
@@ -326,7 +326,7 @@ def emit_rules(
     test_base = (
         "-std=c99 -Wall -Wextra -Wno-unused-result -O2 -g "
         + cfg.test_sanitize
-        + " -D_XOPEN_SOURCE=700"
+        + " -D_XOPEN_SOURCE=700 -DENABLE_ASSERTS"
     )
     test_iquote = "-iquote %s -iquote %s" % (hdrgen, TEST_INCLUDE)
     for name, flags, _ in TEST_VARIANTS:
@@ -642,7 +642,7 @@ def generate(output: Path = NINJA_FILE) -> None:
             "asan-lib",
             "asan_",
             ROOT / "build-asan-ubsan",
-            "-O1 -g -fno-omit-frame-pointer " + san_flags + " " + CBASE,
+            "-O1 -g -fno-omit-frame-pointer " + san_flags + " " + CBASE + " -DENABLE_ASSERTS",
             san_flags,
             san_flags,
         ),
@@ -650,7 +650,7 @@ def generate(output: Path = NINJA_FILE) -> None:
             "tsan-lib",
             "tsan_",
             ROOT / "build-tsan-ubsan",
-            "-O1 -g -fno-omit-frame-pointer " + tsan_flags + " " + CBASE,
+            "-O1 -g -fno-omit-frame-pointer " + tsan_flags + " " + CBASE + " -DENABLE_ASSERTS",
             tsan_flags,
             tsan_flags,
         ),
@@ -1024,6 +1024,28 @@ def test_sanitize(args: CliArgs) -> int:
     return 1 if failed else 0
 
 
+def safety(args: CliArgs) -> int:
+    jobs = args.integer("jobs") or cpu_count()
+    try:
+        ninja(["lib"], jobs)
+        run(
+            [sys.executable, ROOT / "scripts/gen_compile_commands.py", "--no-build"],
+            check=False,
+        )
+        tidy = shutil.which("clang-tidy")
+        if tidy is None:
+            print("safety: clang-tidy not found", file=sys.stderr)
+            return 1
+        files = [str(path) for path in discover().gen_csrc]
+        return run(
+            [tidy, "-p", ROOT, "--checks=-*,clang-analyzer-*", *files],
+            check=False,
+        ).returncode
+    except BuildError as exc:
+        print("build.py: %s" % exc, file=sys.stderr)
+        return 1
+
+
 def test_one(args: CliArgs) -> int:
     jobs = args.integer("jobs") or cpu_count()
     tmpdir = args.optional_string("tmpdir")
@@ -1145,6 +1167,8 @@ def main() -> int:
     p_san = sub.add_parser("test-sanitize")
     p_san.add_argument("sanitizer", nargs="?", default="all", choices=("asan", "tsan", "all"))
     add_test_options(p_san)
+    p_safety = sub.add_parser("safety")
+    p_safety.add_argument("-j", "--jobs", type=int, default=0)
     p_one = sub.add_parser("test1")
     p_one.add_argument("src")
     p_one.add_argument("--tmpdir")
@@ -1204,6 +1228,8 @@ def main() -> int:
             return test_all(args)
         if command == "test-sanitize":
             return test_sanitize(args)
+        if command == "safety":
+            return safety(args)
         if command == "test1":
             return test_one(args)
         if command == "bench":

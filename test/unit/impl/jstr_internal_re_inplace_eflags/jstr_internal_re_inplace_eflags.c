@@ -17,12 +17,11 @@ main(void)
 {
 	char buf[16] = "ab\ncd";
 	size_t sz = 5;
-	size_t cap = sizeof(buf);
 	jstr_internal_inplace_it_ty it;
 	jstr_re_ty preg;
 
 	memset(&preg, 0, sizeof(preg));
-	jstr_internal_inplace_init(&it, buf, &sz, &cap, 0, 5, JSTR_INPLACE_ZERO_NOOP);
+	jstr_internal_inplace_init(&it, buf, &sz, 0, 5, JSTR_INPLACE_ZERO_NOOP);
 
 	preg.cflags = 0;
 	it.src_e = buf + 3;

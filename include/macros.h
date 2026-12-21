@@ -466,21 +466,38 @@ JSTR_INTERNAL_END_DECLS
 #		define JSTR_STATIC_ASSERT(expr, msg)
 #	endif /* static_assert */
 
-#	if JSTR_DEBUG
-#		define JSTR_ASSERT_DEBUG(expr, msg)           \
-			do {                                   \
-				if (jstr_unlikely(!(expr))) {  \
-					jstr_err("%s\n", msg); \
-					assert(expr);          \
-				}                              \
+/* Debug assertions are disabled by default. They are enabled only when the
+ * opt-in test macro ENABLE_ASSERTS is defined; test, sanitizer and coverage
+ * builds define it, release builds do not. JSTR_DEBUG implies ENABLE_ASSERTS
+ * for developer builds. The expression is evaluated exactly once when enabled
+ * and not at all when disabled. A failure reports file:line:function, the
+ * failed expression and the caller-supplied message before aborting. */
+#	if JSTR_DEBUG && !defined ENABLE_ASSERTS
+#		define ENABLE_ASSERTS 1
+#	endif
+#	if defined(ENABLE_ASSERTS)
+#		define JSTR_INTERNAL_ASSERT_DIAG(expr_str)                                                                      \
+			fprintf(stderr, "%s:%u:%s(): assertion failed: %s: ", JSTR_ASSERT_FILE, (unsigned int)JSTR_ASSERT_LINE, \
+			        JSTR_ASSERT_FUNC, expr_str)
+#		define JSTR_ASSERT_DEBUG(expr, msg)                   \
+			do {                                           \
+				const int _jstr_assert_ok = !!(expr);   \
+				if (jstr_unlikely(!_jstr_assert_ok)) {  \
+					JSTR_INTERNAL_ASSERT_DIAG(#expr); \
+					fprintf(stderr, "%s\n", msg);   \
+					assert(_jstr_assert_ok);       \
+					abort();                       \
+				}                                      \
 			} while (0)
-#		define JSTR_ASSERT_DEBUG_PRINTF(expr, ...)           \
-			do {                                          \
-				if (jstr_unlikely(!(expr))) {         \
-					jstr_err("%s", "");           \
-					fprintf(stderr, __VA_ARGS__); \
-					assert(expr);                 \
-				}                                     \
+#		define JSTR_ASSERT_DEBUG_PRINTF(expr, ...)             \
+			do {                                           \
+				const int _jstr_assert_ok = !!(expr);   \
+				if (jstr_unlikely(!_jstr_assert_ok)) {  \
+					JSTR_INTERNAL_ASSERT_DIAG(#expr); \
+					fprintf(stderr, __VA_ARGS__);   \
+					assert(_jstr_assert_ok);       \
+					abort();                       \
+				}                                      \
 			} while (0)
 #		define JSTR_DEBUG_PRINT(fmt, ...) fprintf(stderr, fmt, __VA_ARGS__)
 #		define JSTR_DEBUG_JSTRING(s, sz, cap)          \

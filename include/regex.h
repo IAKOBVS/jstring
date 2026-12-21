@@ -21,8 +21,8 @@ JSTR_INTERNAL_END_DECLS
 #		include "builder.h"
 #		include "config.h"
 #		include "replace.h"
-#		include "internal/inplace.h"
 #		include "string.h"
+#		include "internal/inplace.h"
 #		define JSTR_IMPLEMENTATION 1
 #	endif
 
@@ -336,6 +336,7 @@ jstr_internal_re_inplace_eflags(const jstr_internal_inplace_it_ty *it, const cha
 {
 	return eflags | IS_NOTBOL(s, JSTR_DIFF(it->src_e, s), preg->cflags);
 }
+
 #	endif
 
 /**
@@ -731,6 +732,24 @@ jstr_re_exec_len(const jstr_re_ty *R preg, const char *R s, size_t sz, size_t nm
 ;
 #	endif
 
+#	ifdef JSTR_IMPLEMENTATION
+/* Advance the in-place scan to the next regex match: applies the scan guard,
+ * derives the per-position eflags, and executes from src_e. Returns a regexec
+ * status (JSTR_RE_RET_NOMATCH when the guard ends the scan), and on a match
+ * writes matched_at_end and the match length. */
+static JSTR_ATTR_INLINE int
+jstr_internal_re_inplace_search(const jstr_re_ty *preg, jstr_internal_inplace_it_ty *it, const char *s, int eflags, size_t nmatch, regmatch_t *rm, int *matched_at_end, size_t *find_len)
+{
+	*find_len = 0;
+	if (jstr_internal_re_inplace_scan_guard(it, matched_at_end))
+		return JSTR_RE_RET_NOMATCH;
+	const int ret = (int)jstr_re_exec_len(preg, it->src_e, JSTR_DIFF(it->end, it->src_e), nmatch, rm, jstr_internal_re_inplace_eflags(it, s, preg, eflags));
+	if (ret == JSTR_RE_RET_NOERROR)
+		*find_len = (size_t)(rm[0].rm_eo - rm[0].rm_so);
+	return ret;
+}
+#	endif
+
 /**
  * @brief jstr_re_match
  *
@@ -949,8 +968,8 @@ jstr_re_rm_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size_
 	/* Allow start_idx == 0 when *sz == 0 to handle empty string haystacks. */
 	if (jstr_unlikely(start_idx > *sz || (start_idx == *sz && start_idx != 0)))
 		return 0;
-	assert(strlen(*s) == *sz);
-	assert(*cap > *sz);
+	JSTR_ASSERT_DEBUG(strlen(*s) == *sz, "re_rm_from_exec: size does not match strlen.");
+	JSTR_ASSERT_DEBUG(*cap > *sz, "re_rm_from_exec: capacity does not exceed size.");
 	regmatch_t rm;
 	int ret = jstr_re_search_len(preg, *s + start_idx, *sz - start_idx, &rm, eflags | IS_NOTBOL(*s, start_idx, preg->cflags));
 	if (jstr_likely(ret == JSTR_RE_RET_NOERROR)) {
@@ -1073,32 +1092,25 @@ jstr_re_rmn_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz, size
 		return 0;
 	regmatch_t rm;
 	jstr_internal_inplace_it_ty it;
-	jstr_internal_inplace_init(&it, *s, sz, cap, start_idx, n, JSTR_INPLACE_ZERO_ADVANCE);
+	jstr_internal_inplace_init(&it, *s, sz, start_idx, n, JSTR_INPLACE_ZERO_ADVANCE);
 	if (jstr_unlikely(n == 0))
 		return 0;
 	if (jstr_unlikely(*sz == 0))
-		it.n = 1;
+		jstr_internal_inplace_allow_one_empty(&it);
 	if (n == 1)
 		return jstr_re_rm_from_exec(preg, s, sz, cap, start_idx, eflags);
 	for (;;) {
 		int matched_at_end;
-		if (jstr_internal_re_inplace_scan_guard(&it, &matched_at_end))
-			break;
-		const int eflags_curr = jstr_internal_re_inplace_eflags(&it, *s, preg, eflags);
-		const int ret = jstr_re_search_len(preg, it.src_e, JSTR_DIFF(it.end, it.src_e), &rm, eflags_curr);
+		size_t find_len;
+		const int ret = jstr_internal_re_inplace_search(preg, &it, *s, eflags, 1, &rm, &matched_at_end, &find_len);
 		if (jstr_likely(ret == JSTR_RE_RET_NOERROR)) {
-			const size_t find_len = (size_t)(rm.rm_eo - rm.rm_so);
 			jstr_internal_inplace_stage(&it, it.src_e + rm.rm_so, find_len);
-			jstr_internal_inplace_commit_manual(&it, 0);
-			jstr_internal_inplace_consumed(&it, 1);
-			if (matched_at_end)
-				break;
-			if (!it.n)
+			const int budget = jstr_internal_inplace_commit_manual_consumed(&it, 0, 1);
+			if (matched_at_end || !budget)
 				break;
 		} else if (ret == JSTR_RE_RET_NOMATCH) {
 			break;
 		} else {
-			jstr_internal_inplace_mark_error(&it);
 			JSTR_RE_RETURN_ERR(ret, preg);
 		}
 	}
@@ -1324,6 +1336,7 @@ jstr_re_rplc_len_from_exec(const jstr_re_ty *R preg, char *R *R s, size_t *R sz,
 	/* Allow start_idx == 0 when *sz == 0 to handle empty string haystacks. */
 	if (jstr_unlikely(start_idx > *sz || (start_idx == *sz && start_idx != 0)))
 		return 0;
+	JSTR_ASSERT_DEBUG(strlen(*s) == *sz, "re_rplc_len_from_exec: size does not match strlen.");
 	regmatch_t rm;
 	int ret = jstr_re_search_len(preg, *s + start_idx, *sz - start_idx, &rm, eflags | IS_NOTBOL(*s, start_idx, preg->cflags));
 	if (jstr_likely(ret == JSTR_RE_RET_NOERROR)) {
@@ -1665,6 +1678,7 @@ jstr_internal_re_rplcbackrefcpy(const regmatch_t *R rm, const unsigned char *mtc
 			break;
 		}
 		if (d >= 0) {
+			JSTR_ASSERT_DEBUG(rm[d].rm_so >= 0 && rm[d].rm_eo >= rm[d].rm_so, "backref copy: invalid match range.");
 			mtc_dst = (unsigned char *)jstr_mempmove(mtc_dst, mtc_src + rm[d].rm_so, (size_t)(rm[d].rm_eo - rm[d].rm_so));
 		} else {
 			*mtc_dst++ = '\\';
@@ -1743,8 +1757,6 @@ jstr_internal_re_rplcn_backref_len_from_exec(const jstr_re_ty *R preg, char *R *
 	if (jstr_unlikely(start_idx > *sz || (start_idx == *sz && start_idx != 0)))
 		return 0;
 	/* If empty string, process at max once. */
-	if (jstr_unlikely(*sz == 0))
-		n = 1;
 	const unsigned char *rplc_backref1;
 	const unsigned char *rplc_backref1_e;
 	if (backref) {
@@ -1774,35 +1786,30 @@ check:
 		JSTR_RE_RETURN_ERR(err, preg);
 	}
 	const size_t initial_cap = initial_cap_base + 2;
-	jstr_internal_inplace_init(&it, *s, sz, cap, start_idx, n, JSTR_INPLACE_ZERO_ADVANCE);
-	jstr_internal_inplace_mark_grow(&it);
+	jstr_internal_inplace_init(&it, *s, sz, start_idx, n, JSTR_INPLACE_ZERO_ADVANCE);
+	if (jstr_unlikely(*sz == 0))
+		jstr_internal_inplace_allow_one_empty(&it);
 	if (jstr_chk(jstr_reserve(s, sz, cap, initial_cap))) {
 		const int err = JSTR_RE_RET_ESPACE;
-		jstr_internal_inplace_mark_error(&it);
 		JSTR_RE_RETURN_ERR(err, preg);
 	}
+	JSTR_ASSERT_DEBUG(*cap >= initial_cap, "re_rplcn_backref_len_from_exec: capacity below requested scratch size.");
 	memmove(*s + *sz + 1, *s, *sz);
 	it.dst_base = *s + *sz + 1;
-	char *dst_s = it.dst_base;
-	it.dst = dst_s;
+	it.dst = it.dst_base;
 	it.src = *s;
 	it.src_e = *s + start_idx;
 	it.end = *s + *sz;
-	jstr_internal_inplace_mark_rebuild(&it);
 	for (;;) {
 		int matched_at_end;
-		if (jstr_internal_re_inplace_scan_guard(&it, &matched_at_end))
-			break;
-		const int eflags_curr = jstr_internal_re_inplace_eflags(&it, *s, preg, eflags);
-		int ret = jstr_re_exec_len(preg, it.src_e, JSTR_DIFF(it.end, it.src_e), nmatch, rm, eflags_curr);
+		size_t find_len;
+		int ret = jstr_internal_re_inplace_search(preg, &it, *s, eflags, nmatch, rm, &matched_at_end, &find_len);
 		if (jstr_likely(ret == JSTR_RE_RET_NOERROR)) {
-			const size_t find_len = (size_t)(rm[0].rm_eo - rm[0].rm_so);
 			size_t emit_len;
 			if (backref) {
 				emit_len = jstr_internal_re_rplcbackrefstrlen(rm, rplc_backref1, rplc_backref1_e, rplc_len NMATCH_ARG);
 				if (jstr_unlikely(emit_len == (size_t)-1)) {
 					ret = JSTR_RE_RET_ESPACE;
-					jstr_internal_inplace_mark_error(&it);
 					JSTR_RE_RETURN_ERR(ret, preg);
 				}
 			} else {
@@ -1812,7 +1819,6 @@ check:
 			const size_t tail_len = JSTR_DIFF(it.end, it.src);
 			if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(dst_off, tail_len) || JSTR_SIZE_ADD_OVERFLOWS(dst_off + tail_len, 2))) {
 				ret = JSTR_RE_RET_ESPACE;
-				jstr_internal_inplace_mark_error(&it);
 				JSTR_RE_RETURN_ERR(ret, preg);
 			}
 			size_t need = dst_off + tail_len + 2;
@@ -1820,49 +1826,36 @@ check:
 				const size_t extra = emit_len - find_len;
 				if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(need, extra))) {
 					ret = JSTR_RE_RET_ESPACE;
-					jstr_internal_inplace_mark_error(&it);
 					JSTR_RE_RETURN_ERR(ret, preg);
 				}
 				need += extra;
 			}
 			if (jstr_unlikely(*cap < need)) {
-				const uintptr_t old_base = (uintptr_t)*s;
-				if (jstr_chk(jstr_reserve(s, sz, cap, need))) {
+				if (jstr_internal_inplace_grow_begin(&it, s, sz, cap, need)) {
 					ret = JSTR_RE_RET_ESPACE;
-					jstr_internal_inplace_mark_error(&it);
 					JSTR_RE_RETURN_ERR(ret, preg);
 				}
-				it.base = *s;
-				jstr_internal_inplace_rebase(&it, old_base);
-				dst_s = it.dst_base;
 			}
-			jstr_internal_inplace_mark_rebuild(&it);
 			jstr_internal_inplace_stage(&it, it.src_e + rm[0].rm_so, find_len);
 			const size_t prefix = it.prefix_len;
-			if (prefix)
-				memmove(it.dst, it.src, prefix);
 			if (backref)
 				jstr_internal_re_rplcbackrefcpy(rm, (unsigned char *)it.src_e, (unsigned char *)(it.dst + prefix), (unsigned char *)rplc, (unsigned char *)rplc + rplc_len NMATCH_ARG);
 			else if (rplc_len) {
 				char *emitted = (char *)jstr_mempcpy(it.dst + prefix, rplc, rplc_len);
 				(void)emitted;
 			}
-			jstr_internal_inplace_commit_manual_rebuild(&it, emit_len);
+			jstr_internal_inplace_commit_manual(&it, emit_len);
 			jstr_internal_inplace_consumed(&it, 1);
-			if (matched_at_end)
-				break;
-			if (!it.n)
+			if (matched_at_end || !jstr_internal_inplace_has_budget(&it))
 				break;
 		} else if (ret == JSTR_RE_RET_NOMATCH) {
 			break;
 		} else {
-			jstr_internal_inplace_mark_error(&it);
 			JSTR_RE_RETURN_ERR(ret, preg);
 		}
 	}
-	jstr_internal_inplace_mark_done(&it);
-	*sz = JSTR_DIFF(jstr_mempmove(it.dst, it.src, JSTR_DIFF(it.end, it.src)), dst_s);
-	jstr_strmove_len(*s, dst_s, *sz);
+	*sz = jstr_internal_inplace_finish_rebuild(&it, it.dst_base);
+	jstr_strmove_len(*s, it.dst_base, *sz);
 	return (jstr_re_off_ty)it.changed;
 }
 #	else

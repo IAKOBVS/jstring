@@ -52,11 +52,11 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def ninja_commands() -> list[str]:
-    proc = run(["ninja", "-t", "commands", "testbuild"])
+def ninja_commands(target: str) -> list[str]:
+    proc = run(["ninja", "-t", "commands", target])
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)
-        sys.exit("gen-compile-commands: ninja -t commands failed")
+        sys.exit("gen-compile-commands: ninja -t commands %s failed" % target)
     return proc.stdout.splitlines()
 
 
@@ -126,7 +126,8 @@ def parse_commands(text: str) -> list[Entry]:
 def generate_compile_commands(output: Path, no_build: bool) -> None:
     if not no_build:
         prepare()
-    entries = parse_commands("\n".join(ninja_commands()))
+    commands = [*ninja_commands("testbuild"), *ninja_commands("lib")]
+    entries = parse_commands("\n".join(commands))
     text = json.dumps(entries, indent=2) + "\n"
     if not output.exists() or output.read_text(encoding="utf-8") != text:
         output.write_text(text, encoding="utf-8")

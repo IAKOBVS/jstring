@@ -160,7 +160,9 @@ SUITE_TESTS := $(TESTSRC)
 TEST_ARGV   := $(shell grep -l 'main.int argc' $(TESTSRC) 2>/dev/null)
 
 TEST_SANITIZE ?= -fsanitize=address
-TEST_BASE  := -std=c99 -Wall -Wextra -Wno-unused-result -O2 -g $(TEST_SANITIZE) -D_XOPEN_SOURCE=700
+# Test builds opt in to debug assertions; release builds leave ENABLE_ASSERTS
+# undefined so they are compiled out.
+TEST_BASE  := -std=c99 -Wall -Wextra -Wno-unused-result -O2 -g $(TEST_SANITIZE) -D_XOPEN_SOURCE=700 -DENABLE_ASSERTS
 TEST_INC   := -iquote $(REPO)/test/include -iquote $(HDRGEN)
 TEST_DECL  := -DJSTR_DECL_ONLY -include $(HDRGEN)/jstr.h $(TEST_INC)
 # Tests in the impl group need JSTR_IMPLEMENTATION so they can call internal

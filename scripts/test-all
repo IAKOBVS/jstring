@@ -33,7 +33,7 @@ done
 failed=0
 
 echo '== default (Ninja) =='
-./test-check-fail "$@" || failed=1
+./scripts/test "$@" || failed=1
 
 echo '== ASan + UBSan =='
 if [ "$CLEAN" = 1 ]; then

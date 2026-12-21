@@ -78,8 +78,15 @@ jstr_strncasecmpeq(const char *s1, const char *s2, size_t n) JSTR_NOEXCEPT
 		return 0;
 	const unsigned char *p1 = (const unsigned char *)s1;
 	const unsigned char *p2 = (const unsigned char *)s2;
-	for (; jstr_tolower(*p1) == jstr_tolower(*p2++) && *p1 && n; ++p1, --n) {}
-	return *p1 && n;
+	for (; n; ++p1, ++p2, --n) {
+		const int c1 = jstr_tolower(*p1);
+		const int c2 = jstr_tolower(*p2);
+		if (c1 != c2)
+			return c1 - c2;
+		if (c1 == 0)
+			return 0;
+	}
+	return 0;
 #	endif
 }
 #else

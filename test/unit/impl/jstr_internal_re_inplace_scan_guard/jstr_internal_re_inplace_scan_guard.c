@@ -17,11 +17,10 @@ main(void)
 {
 	char buf[16] = "abcdef";
 	size_t sz = 6;
-	size_t cap = sizeof(buf);
 	jstr_internal_inplace_it_ty it;
 	int matched = -1;
 
-	jstr_internal_inplace_init(&it, buf, &sz, &cap, 0, 6, JSTR_INPLACE_ZERO_NOOP);
+	jstr_internal_inplace_init(&it, buf, &sz, 0, 6, JSTR_INPLACE_ZERO_NOOP);
 	it.end = buf + 6;
 
 	it.src_e = buf + 2;

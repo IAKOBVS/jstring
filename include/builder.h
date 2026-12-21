@@ -72,8 +72,13 @@ JSTR_INTERNAL_END_DECLS
  * \brief Bounds-checked (in debug) pointer to j's i-th byte.
  */
 #	if JSTR_DEBUG
-#		define jstr_at(j, i) \
-			((i) <= (j)->size ? ((j)->data + (i)) : (assert((i) <= (j)->size), (j)->data))
+static JSTR_ATTR_INLINE char *
+jstr_internal_at_debug(const jstr_ty *j, size_t i) JSTR_NOEXCEPT
+{
+	JSTR_ASSERT_DEBUG(i <= j->size, "jstr_at: index past end.");
+	return j->data + i;
+}
+#		define jstr_at(j, i) jstr_internal_at_debug((j), (i))
 #	else
 #		define jstr_at(j, i) ((j)->data + (i))
 #	endif
@@ -262,6 +267,7 @@ jstr_reservealways(char *R *R s, size_t *R sz, size_t *R cap, size_t new_cap) JS
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*cap = old_cap;
 	*s = tmp;
+	JSTR_ASSERT_DEBUG(*cap >= new_cap, "reservealways: capacity below requested.");
 	return JSTR_RET_SUCC;
 	(void)sz;
 }
@@ -289,7 +295,9 @@ jstr_reserve(char *R *R s, size_t *R sz, size_t *R cap, size_t new_cap) JSTR_NOE
 {
 	if (new_cap <= *cap)
 		return JSTR_RET_SUCC;
-	return jstr_reservealways(s, sz, cap, new_cap);
+	const jstr_ret_ty ret = jstr_reservealways(s, sz, cap, new_cap);
+	JSTR_ASSERT_DEBUG(jstr_chk(ret) || *cap >= new_cap, "reserve: capacity below requested.");
+	return ret;
 }
 #	else
 ;
@@ -323,6 +331,7 @@ jstr_reserveexactalways(char *R *R s, size_t *R sz, size_t *R cap, size_t new_ca
 		*cap = new_cap;
 		*s = tmp;
 	}
+	JSTR_ASSERT_DEBUG(new_cap == 0 || *cap == new_cap, "reserveexactalways: capacity not exact.");
 	return JSTR_RET_SUCC;
 	(void)sz;
 }
@@ -547,10 +556,12 @@ jstr_cat(char *R *R s, size_t *R sz, size_t *R cap, const jstr_cat_arg_ty *args,
 	char *p = *s + *sz;
 	*sz += total;
 	for (size_t i = 0; i < nargs; i++) {
+		JSTR_ASSERT_DEBUG(args[i].ptr != NULL || args[i].size == 0, "cat: NULL chunk with nonzero size.");
 		memcpy(p, args[i].ptr, args[i].size);
 		p += args[i].size;
 	}
 	*p = '\0';
+	JSTR_ASSERT_DEBUG(*sz < *cap && (*s)[*sz] == '\0', "cat: buffer invariant broken.");
 	return JSTR_RET_SUCC;
 }
 
@@ -687,9 +698,12 @@ jstr_ret_ty
 jstr_append_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R src, size_t src_len) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
+	const size_t old_sz = *sz;
 	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + src_len + 1)))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*sz = JSTR_DIFF(jstr_append_len_unsafe_p(*s, *sz, src, src_len), *s);
+	JSTR_ASSERT_DEBUG(*sz == old_sz + src_len, "append_len: size not advanced by src_len.");
+	JSTR_ASSERT_DEBUG(*sz < *cap, "append_len: size does not leave room for the terminator.");
 	return JSTR_RET_SUCC;
 }
 #	else
@@ -861,9 +875,11 @@ jstr_ret_ty
 jstr_pushbackn(char *R *R s, size_t *R sz, size_t *R cap, int c, size_t n) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
+	const size_t old_sz = *sz;
 	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + n + 1)))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*sz = JSTR_DIFF(jstr_pushbackn_len_unsafe_p(*s, *sz, c, n), *s);
+	JSTR_ASSERT_DEBUG(*sz == old_sz + n, "pushbackn: size not advanced by n.");
 	return JSTR_RET_SUCC;
 }
 #	else
@@ -915,9 +931,12 @@ jstr_ret_ty
 jstr_pushfrontn(char *R *R s, size_t *R sz, size_t *R cap, int c, size_t n) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
+	const size_t old_sz = *sz;
 	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + n + 1)))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*sz = JSTR_DIFF(jstr_pushfrontn_len_unsafe_p(*s, *sz, c, n), *s);
+	JSTR_ASSERT_DEBUG(*sz == old_sz + n, "pushfrontn: size not advanced by n.");
+	JSTR_ASSERT_DEBUG((*s)[*sz] == '\0', "pushfrontn: missing NUL terminator.");
 	return JSTR_RET_SUCC;
 }
 #	else
@@ -1030,6 +1049,7 @@ jstr_assign_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R src, si
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	jstr_strcpy_len(*s, src, src_len);
 	*sz = src_len;
+	JSTR_ASSERT_DEBUG(*sz < *cap && (*s)[*sz] == '\0', "assign_len: buffer invariant broken.");
 	return JSTR_RET_SUCC;
 }
 #	else
@@ -1269,24 +1289,26 @@ jstr_vsprintf_maxlen(va_list ap, const char *fmt) JSTR_NOEXCEPT
 		FLOAT = 1 + CHAR_BIT * sizeof(float),
 		DOUBLE = 1 + CHAR_BIT * sizeof(double),
 		DOUBLE_LONG = 1 + CHAR_BIT * sizeof(long double),
-		DEC_WINT = 1 + WINT / 10,
-		DEC_INT = 1 + INT / 10,
-		DEC_LONG = 1 + LONG / 10,
-		DEC_LONG_LONG = 1 + LONG_LONG / 10,
-		DEC_SIZE = 1 + SIZE / 10,
-		DEC_UINTPTR = 1 + UINTPTR / 10,
-		OCT_WINT = 1 + WINT / 8,
-		OCT_INT = 1 + INT / 8,
-		OCT_LONG = 1 + LONG / 8,
-		OCT_LONG_LONG = 1 + LONG_LONG / 8,
-		OCT_SIZE = 1 + SIZE / 8,
-		OCT_UINTPTR = 1 + UINTPTR / 8,
-		HEX_WINT = 1 + WINT / 16,
-		HEX_INT = 1 + INT / 16,
-		HEX_LONG = 1 + LONG / 16,
-		HEX_LONG_LONG = 1 + LONG_LONG / 16,
-		HEX_SIZE = 1 + SIZE / 16,
-		HEX_UINTPTR = 1 + UINTPTR / 16,
+		/* Digits of the largest unsigned value of each type: decimal
+		 * is ceil(bits * log10(2)), hex/octal are exact bit groups. */
+		DEC_WINT = 1 + WINT * 30103 / 100000,
+		DEC_INT = 1 + INT * 30103 / 100000,
+		DEC_LONG = 1 + LONG * 30103 / 100000,
+		DEC_LONG_LONG = 1 + LONG_LONG * 30103 / 100000,
+		DEC_SIZE = 1 + SIZE * 30103 / 100000,
+		DEC_UINTPTR = 1 + UINTPTR * 30103 / 100000,
+		OCT_WINT = (WINT + 2) / 3,
+		OCT_INT = (INT + 2) / 3,
+		OCT_LONG = (LONG + 2) / 3,
+		OCT_LONG_LONG = (LONG_LONG + 2) / 3,
+		OCT_SIZE = (SIZE + 2) / 3,
+		OCT_UINTPTR = (UINTPTR + 2) / 3,
+		HEX_WINT = (WINT + 3) / 4,
+		HEX_INT = (INT + 3) / 4,
+		HEX_LONG = (LONG + 3) / 4,
+		HEX_LONG_LONG = (LONG_LONG + 3) / 4,
+		HEX_SIZE = (SIZE + 3) / 4,
+		HEX_UINTPTR = (UINTPTR + 3) / 4,
 	}; /* sizeof */
 	/* Use size_t because we are calculating the length for the
 	 * buffer conservatively and it may be much larger than the

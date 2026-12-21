@@ -18,7 +18,7 @@ main(void)
 	size_t cap = sizeof(oldbuf);
 	jstr_internal_inplace_it_ty it;
 
-	jstr_internal_inplace_init(&it, oldbuf, &sz, &cap, 2, 3, JSTR_INPLACE_ZERO_NOOP);
+	jstr_internal_inplace_init(&it, oldbuf, &sz, 2, 3, JSTR_INPLACE_ZERO_NOOP);
 	it.src = oldbuf + 4;
 	it.src_e = oldbuf + 5;
 	it.dst = oldbuf + 3;
@@ -35,7 +35,6 @@ main(void)
 	assert(it.end == newbuf + 8);
 	assert(it.base == newbuf);
 	assert(it.sz == &sz);
-	assert(it.cap == &cap);
 	assert(it.n == 3);
 	assert(it.changed == 2);
 	assert(it.find_len == 0);

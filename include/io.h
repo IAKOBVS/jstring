@@ -89,12 +89,6 @@ check_utf:;
 ;
 #	endif
 
-#	if JSTR_OS_WINDOWS || JSTR_OS_WINDOWSCE
-#		define FORM_FEED_IS_BINARY 0
-#	else
-#		define FORM_FEED_IS_BINARY 1
-#	endif
-
 /**
  * @brief jstr_io_isbinary_maybe
  *
@@ -563,6 +557,7 @@ jstr_io_freadfilefp(char *R *R s, size_t *R sz, size_t *R cap, const char *R fna
 #	ifdef JSTR_IMPLEMENTATION
 {
 #		if JSTR_HAVE_FILENO
+	(void)fname;
 	const int fd = jstr_io_fileno(fp);
 	if (jstr_unlikely(fd < 0))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
@@ -573,7 +568,6 @@ jstr_io_freadfilefp(char *R *R s, size_t *R sz, size_t *R cap, const char *R fna
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 #		endif
 	return jstr_io_freadfilefp_len(s, sz, cap, fp, (size_t)st->st_size);
-	(void)fname;
 }
 #	else
 ;
@@ -1077,35 +1071,10 @@ jstr_io_appendpath_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R 
 ;
 #	endif
 
-#	ifdef _DIRENT_HAVE_D_NAMLEN
-#		ifndef _D_EXACT_NAMLEN
-#			define JSTR_DIRENT_D_EXACT_NAMLEN(d) ((d)->d_namlen)
-#		else
-#			define JSTR_DIRENT_D_EXACT_NAMLEN(d) _D_EXACT_NAMLEN(d)
-#		endif
-#		ifndef _D_ALLOC_NAMLEN
-#			define JSTR_DIRENT_D_ALLOC_NAMLEN(d) \
-				(JSTR_DIRENT_D_EXACT_NAMLEN(d) + 1)
-#		else
-#			define JSTR_DIRENT_D_ALLOC_NAMLEN(d) _D_ALLOC_NAMLEN(d)
-#		endif
+#	ifndef _D_EXACT_NAMLEN
+#		define JSTR_DIRENT_D_EXACT_NAMLEN(d) (strlen((d)->d_name))
 #	else
-#		ifndef _D_EXACT_NAMLEN
-#			define JSTR_DIRENT_D_EXACT_NAMLEN(d) (strlen((d)->d_name))
-#		else
-#			define JSTR_DIRENT_D_EXACT_NAMLEN(d) _D_EXACT_NAMLEN(d)
-#		endif
-#		ifndef _D_ALLOC_NAMLEN
-#			define JSTR_DIRENT_D_ALLOC_NAMLEN(d) _D_ALLOC_NAMLEN(d)
-#		else
-#			ifdef _DIRENT_HAVE_D_RECLEN
-#				define JSTR_DIRENT_D_ALLOC_NAMLEN(d) \
-					(((char *)(d) + (d)->d_reclen) - &(d)->d_name[0])
-#			else
-#				define JSTR_DIRENT_D_ALLOC_NAMLEN(d) \
-					(sizeof(d)->d_name > 1 ? sizeof(d)->d_name : JSTR_DIRENT_D_EXACT_NAMLEN(d) + 1)
-#			endif
-#		endif
+#		define JSTR_DIRENT_D_EXACT_NAMLEN(d) _D_EXACT_NAMLEN(d)
 #	endif
 
 /* If JSTR_IO_ACTION_RETVAL is passed, use these as return values of FUNC. */
@@ -1143,120 +1112,6 @@ typedef enum jstr_io_ftw_flag_ty {
 #		define USE_ATFILE 1
 #	else
 #		define USE_ATFILE 0
-#	endif
-
-#	define NONFATAL_ERR() \
-		(jstr_likely(errno == EACCES) || jstr_likely(errno == ENOENT))
-
-#	if JSTR_HAVE_DIRENT_D_NAMLEN
-#		define FILL_PATH_ALWAYS(newpath_len, dirpath, dirpath_len, ep)                           \
-			do {                                                                              \
-				*(dirpath + dirpath_len) = '/';                                           \
-				jstr_strcpy_len(dirpath + dirpath_len + 1, (ep)->d_name, (ep)->d_namlen); \
-				newpath_len = dirpath_len + 1 + (ep)->d_namlen;                           \
-			} while (0)
-#	else
-#		define FILL_PATH_ALWAYS(newpath_len, dirpath, dirpath_len, ep)                                         \
-			do {                                                                                            \
-				*(dirpath + dirpath_len) = '/';                                                         \
-				newpath_len = JSTR_DIFF(jstr_stpcpy(dirpath + dirpath_len + 1, (ep)->d_name), dirpath); \
-			} while (0)
-#	endif
-
-#	if USE_ATFILE
-#		define OPENDIR(fd, fname) fdopendir(fd)
-#		define STAT_DO(st, fd, ep, dirpath, do_on_nonfatal_err)               \
-			do {                                                           \
-				if (jstr_unlikely(fstatat(fd, (ep)->d_name, st, 0))) { \
-					if (NONFATAL_ERR()) {                          \
-						do_on_nonfatal_err;                    \
-					}                                              \
-					closedir(dp);                                  \
-					JSTR_RETURN_ERR(JSTR_RET_ERR);                 \
-				}                                                      \
-			} while (0)
-#		define STAT_ALWAYS(st, fd, ep, dirpath) \
-			STAT_DO(st, fd, ep, dirpath, goto func)
-#		define OPENAT(dstfd, srcfd, file, oflag, do_on_err)                           \
-			do {                                                                   \
-				if (jstr_unlikely((dstfd = openat(srcfd, file, oflag)) < 0)) { \
-					do_on_err;                                             \
-				}                                                              \
-			} while (0)
-#		define OPEN(fd, file, oflag, do_on_err)                           \
-			do {                                                       \
-				if (jstr_unlikely((fd = open(file, oflag)) < 0)) { \
-					do_on_err;                                 \
-				}                                                  \
-			} while (0)
-#		define CLOSE(fd, do_on_err)                            \
-			do {                                            \
-				if (fd != -1) {                         \
-					if (jstr_unlikely(close(fd))) { \
-						do_on_err;              \
-					}                               \
-					fd = -1;                        \
-				}                                       \
-			} while (0)
-#	else
-#		define OPENDIR(fd, fname) opendir(fname)
-#		define STAT_DO(st, fd, ep, dirpath, do_on_nonfatal_err) \
-			do {                                             \
-				if (jstr_unlikely(stat(dirpath, st))) {  \
-					if (NONFATAL_ERR()) {            \
-						do_on_nonfatal_err;      \
-					}                                \
-					closedir(dp);                    \
-					JSTR_RETURN_ERR(JSTR_RET_ERR);   \
-				}                                        \
-			} while (0)
-#		define STAT_ALWAYS(st, fd, ep, dirpath) \
-			STAT_DO(st, fd, ep, dirpath, goto func)
-#		define OPENAT(dstfd, srcfd, file, oflag, do_on_err) \
-			do {                                         \
-			} while (0)
-#		define OPEN(fd, file, oflag, do_on_err) \
-			do {                             \
-			} while (0)
-#		define CLOSE(fd, do_on_err) \
-			do {                 \
-			} while (0)
-#	endif
-
-#	if JSTR_HAVE_DIRENT_D_TYPE
-#		define IS_DIR(ep, st)    ((ep)->d_type == DT_DIR)
-#		define IS_REG(ep, st)    ((ep)->d_type == DT_REG)
-#		define STAT_MODE(st, ep) ((void)((st)->st_mode = DTTOIF((ep)->d_type)))
-#		define FILL_PATH(newpath_len, dirpath, dirpath_len, ep) \
-			FILL_PATH_ALWAYS(newpath_len, dirpath, dirpath_len, ep)
-#		define STAT(st, fd, ep, dirpath) STAT_ALWAYS(st, fd, ep, dirpath)
-#		define STAT_OR_MODE(st, fd, ep, dirpath)          \
-			do {                                       \
-				if (FLAG(JSTR_IO_FTW_NOSTAT))      \
-					STAT_MODE(st, ep);         \
-				else                               \
-					STAT(st, fd, ep, dirpath); \
-			} while (0)
-#	else
-#		define IS_DIR(ep, st) S_ISDIR((st)->st_mode)
-#		define IS_REG(ep, st) S_ISREG((st)->st_mode)
-#		if USE_ATFILE
-#			define FILL_PATH(newpath_len, dirpath, dirpath_len, ep) \
-				FILL_PATH_ALWAYS(newpath_len, dirpath, dirpath_len, ep)
-#		else
-#			define FILL_PATH(newpath_len, dirpath, dirpath_len, ep) \
-				do {                                             \
-				} while (0)
-#		endif
-#		define STAT(st, fd, ep, dirpath) \
-			do {                      \
-			} while (0)
-#		define STAT_MODE(st, ep) \
-			do {              \
-			} while (0)
-#		define STAT_OR_MODE(st, fd, ep, dirpath) \
-			do {                              \
-			} while (0)
 #	endif
 
 #	if JSTR_IO_PATH_MAX <= 65536
@@ -1301,6 +1156,125 @@ struct jstr_internal_io_ftw_data {
 #	define FLAG(x) ((a)->ftw_flags & (x))
 
 #	ifdef JSTR_IMPLEMENTATION
+
+/* Platform shims for the file-tree walk. Each shim keeps its configuration
+ * check in a single place so the walk itself stays plain C. */
+
+static JSTR_ATTR_INLINE int
+jstr_internal_io_ftw_nonfatal_err(int err)
+{
+	return err == EACCES || err == ENOENT;
+}
+
+static JSTR_ATTR_INLINE DIR *
+jstr_internal_io_ftw_opendir(int dirfd, const char *path)
+{
+#		if USE_ATFILE
+	(void)path;
+	return fdopendir(dirfd);
+#		else
+	(void)dirfd;
+	return opendir(path);
+#		endif
+}
+
+/* Open a subdirectory for the recursive walk. Returns non-zero on success;
+ * *subfd is -1 when the platform has no *_at functions. */
+static JSTR_ATTR_INLINE int
+jstr_internal_io_ftw_open_subdir(int dirfd, const char *name, int *subfd)
+{
+#		if USE_ATFILE
+	*subfd = openat(dirfd, name, O_RDONLY | JSTR_INTERNAL_IO_O_DIRECTORY);
+	return *subfd >= 0;
+#		else
+	(void)dirfd;
+	(void)name;
+	*subfd = -1;
+	return 1;
+#		endif
+}
+
+/* Close *FD when it is open and mark it closed. Returns close()'s result. */
+static JSTR_ATTR_INLINE int
+jstr_internal_io_ftw_close(int *fd)
+{
+#		if USE_ATFILE
+	if (*fd != -1) {
+		const int ret = close(*fd);
+		*fd = -1;
+		return ret;
+	}
+	return 0;
+#		else
+	(void)fd;
+	return 0;
+#		endif
+}
+
+static JSTR_ATTR_INLINE int
+jstr_internal_io_ftw_stat(int dirfd, const struct dirent *ep, const char *path, struct stat *st)
+{
+#		if USE_ATFILE
+	(void)path;
+	return fstatat(dirfd, ep->d_name, st, 0);
+#		else
+	(void)dirfd;
+	(void)ep;
+	return stat(path, st);
+#		endif
+}
+
+/* 0 on success, 1 on a non-fatal failure, -1 on a fatal failure. */
+static JSTR_ATTR_INLINE int
+jstr_internal_io_ftw_stat_entry(int dirfd, const struct dirent *ep, const char *path, struct stat *st)
+{
+	if (!jstr_internal_io_ftw_stat(dirfd, ep, path, st))
+		return 0;
+	return jstr_internal_io_ftw_nonfatal_err(errno) ? 1 : -1;
+}
+
+static JSTR_ATTR_INLINE int
+jstr_internal_io_ftw_is_dir(const struct dirent *ep, const struct stat *st)
+{
+#		if JSTR_HAVE_DIRENT_D_TYPE
+	(void)st;
+	return ep->d_type == DT_DIR;
+#		else
+	(void)ep;
+	return S_ISDIR(st->st_mode);
+#		endif
+}
+
+static JSTR_ATTR_INLINE int
+jstr_internal_io_ftw_is_reg(const struct dirent *ep, const struct stat *st)
+{
+#		if JSTR_HAVE_DIRENT_D_TYPE
+	(void)st;
+	return ep->d_type == DT_REG;
+#		else
+	(void)ep;
+	return S_ISREG(st->st_mode);
+#		endif
+}
+
+static JSTR_ATTR_INLINE void
+jstr_internal_io_ftw_stat_mode(struct stat *st, const struct dirent *ep)
+{
+#		if JSTR_HAVE_DIRENT_D_TYPE
+	st->st_mode = DTTOIF(ep->d_type);
+#		else
+	(void)st;
+	(void)ep;
+#		endif
+}
+
+static JSTR_ATTR_INLINE jstr_io_path_size_ty
+jstr_internal_io_ftw_fill_path(char *path, jstr_io_path_size_ty path_len, const struct dirent *ep, size_t name_len)
+{
+	*(path + path_len) = '/';
+	jstr_strcpy_len(path + path_len + 1, ep->d_name, name_len);
+	return (jstr_io_path_size_ty)(path_len + 1 + name_len);
+}
 
 /**
  * @anchor spec_jstr_internal_io_ftw_state_ty
@@ -1397,15 +1371,6 @@ jstr_internal_io_ftw_map_child(jstr_internal_io_ftw_state_ty child)
 	}
 }
 
-#		if JSTR_HAVE_DIRENT_D_NAMLEN
-#			define PATH_TOO_LONG(a, dirpath_len) \
-				jstr_unlikely(dirpath_len + JSTR_DIRENT_D_EXACT_NAMLEN(a->ftw.ep) >= JSTR_IO_PATH_MAX)
-#		else
-#			define PATH_TOO_LONG(a, dirpath_len)                                     \
-				jstr_unlikely(dirpath_len >= JSTR_IO_PATH_MAX - JSTR_IO_NAME_MAX) \
-				&& jstr_unlikely(dirpath_len + JSTR_DIRENT_D_EXACT_NAMLEN(a->ftw.ep) >= JSTR_IO_PATH_MAX)
-#		endif
-
 #	endif
 
 /**
@@ -1438,176 +1403,197 @@ jstr_internal_io_ftw_map_child(jstr_internal_io_ftw_state_ty child)
 static int
 jstr_internal_io_ftw_walk(struct jstr_internal_io_ftw_data *a, jstr_io_path_size_ty dirpath_len, int dirfd, jstr_internal_io_ftw_state_ty *out_state) JSTR_NOEXCEPT
 {
-	(void)dirfd;
-	jstr_internal_io_ftw_state_ty state = JSTR_INTERNAL_IO_FTW_NEXT;
-	(void)state;
-	DIR *dp = OPENDIR(dirfd, a->ftw.dirpath);
+	enum ftw_step {
+		STEP_ENTRY,
+		STEP_FILE,
+		STEP_FUNC,
+		STEP_DIR,
+		STEP_TRAVERSE,
+		STEP_FINISH,
+		STEP_STOP,
+		STEP_ERROR
+	} step = STEP_ENTRY;
+	jstr_internal_io_ftw_state_ty state;
+	const struct dirent *ep = NULL;
+	size_t name_len = 0;
+	DIR *dp = jstr_internal_io_ftw_opendir(dirfd, a->ftw.dirpath);
+	char *const path = (char *)a->ftw.dirpath;
+	struct stat *const st = (struct stat *)a->ftw.st;
 	if (jstr_nullchk(dp)) {
 #		if USE_ATFILE
 		close(dirfd);
 #		endif
-		if (NONFATAL_ERR()) {
-			if (FLAG(JSTR_IO_FTW_REG))
-				if (!FLAG(JSTR_IO_FTW_DIR)) {
-					*out_state = JSTR_INTERNAL_IO_FTW_FINISH;
-					return JSTR_RET_SUCC;
-				}
-			if (a->func_match && a->func_match(a->ftw.dirpath, a->ftw.dirpath_len, a->func_match_args)) {
-				*out_state = JSTR_INTERNAL_IO_FTW_FINISH;
-				return JSTR_RET_SUCC;
-			}
-			a->ftw.dirpath_len = dirpath_len;
-			a->func(&a->ftw, a->func_args);
+		if (!jstr_internal_io_ftw_nonfatal_err(errno)) {
+			*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
+			JSTR_RETURN_ERR(JSTR_RET_ERR);
+		}
+		if ((FLAG(JSTR_IO_FTW_REG) && !FLAG(JSTR_IO_FTW_DIR)) || (a->func_match && a->func_match(a->ftw.dirpath, dirpath_len, a->func_match_args))) {
 			*out_state = JSTR_INTERNAL_IO_FTW_FINISH;
 			return JSTR_RET_SUCC;
 		}
-		*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
-		JSTR_RETURN_ERR(JSTR_RET_ERR);
+		a->ftw.dirpath_len = dirpath_len;
+		a->func(&a->ftw, a->func_args);
+		*out_state = JSTR_INTERNAL_IO_FTW_FINISH;
+		return JSTR_RET_SUCC;
 	}
-	while ((a->ftw.ep = readdir(dp))) {
-		/* Ignore hidden files. */
-		if (FLAG(JSTR_IO_FTW_NOHIDDEN)) {
-			if (a->ftw.ep->d_name[0] == '.')
-				goto next_entry;
-		} else {
-			/* Ignore "." and "..". */
-			if (a->ftw.ep->d_name[0] == '.' && (a->ftw.ep->d_name[1] == '\0' || (a->ftw.ep->d_name[1] == '.' && a->ftw.ep->d_name[2] == '\0')))
-				goto next_entry;
-		}
-		if (PATH_TOO_LONG(a, dirpath_len)) {
-			errno = ENAMETOOLONG;
-			closedir(dp);
-			*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
-			JSTR_RETURN_ERR(JSTR_RET_ERR);
-		}
-		/* We must construct the full path for stat if we don't have *_at functions. */
-		if (!JSTR_HAVE_DIRENT_D_TYPE) {
-			if (!USE_ATFILE)
-				FILL_PATH_ALWAYS(a->ftw.dirpath_len, (char *)a->ftw.dirpath, dirpath_len, a->ftw.ep);
-			STAT_DO((struct stat *)a->ftw.st,
-			        dirfd,
-			        a->ftw.ep,
-			        a->ftw.dirpath,
-			        /* If stat fails. */
-			        if (FLAG(JSTR_IO_FTW_DIR | JSTR_IO_FTW_REG)) goto next_entry;
-			        else goto func;);
-		}
-		if (IS_REG(a->ftw.ep, a->ftw.st))
-			goto reg;
-		if (IS_DIR(a->ftw.ep, a->ftw.st))
-			goto dir;
-		/* If true, ignore other types of files. */
-		if (FLAG(JSTR_IO_FTW_DIR | JSTR_IO_FTW_REG))
-			goto next_entry;
-		goto do_reg;
-reg:
-		if (FLAG(JSTR_IO_FTW_DIR))
-			if (!(FLAG(JSTR_IO_FTW_REG)))
-				goto next_entry;
-do_reg:
-		if (a->func_match) {
-			if (FLAG(JSTR_IO_FTW_MATCHPATH)) {
-				/* FILL_PATH will construct the full path if
-				 * either *_at functions or d_type aren't
-				 * available. */
-				FILL_PATH(a->ftw.dirpath_len, (char *)a->ftw.dirpath, dirpath_len, a->ftw.ep);
-				if (a->func_match(a->ftw.dirpath, a->ftw.dirpath_len, a->func_match_args))
-					goto next_entry;
-			} else {
-				const size_t fname_len = JSTR_DIRENT_D_EXACT_NAMLEN(a->ftw.ep);
-				if (a->func_match(a->ftw.ep->d_name, fname_len, a->func_match_args))
-					goto next_entry;
-				/* We haven't constructed the full path since we
-				 * have *_at functions. */
-				if (USE_ATFILE)
-					a->ftw.dirpath_len = jstr_io_appendpath_len_p((char *)a->ftw.dirpath, dirpath_len, a->ftw.ep->d_name, fname_len) - a->ftw.dirpath;
+	for (;;) {
+		switch (step) {
+		case STEP_ENTRY:
+			if (!(a->ftw.ep = readdir(dp))) {
+				step = STEP_FINISH;
+				break;
 			}
-		} else {
-			/* Construct the full path when needed. If we don't have
-			 * *_at functions, we have already constructed it and
-			 * this will be a no-op. */
-			FILL_PATH(a->ftw.dirpath_len, (char *)a->ftw.dirpath, dirpath_len, a->ftw.ep);
-		}
-		if (FLAG(JSTR_IO_FTW_STATREG)) {
-			/* We must stat. */
-			if (IS_REG(a->ftw.ep, a->ftw.st))
-				STAT((struct stat *)a->ftw.st, dirfd, a->ftw.ep, a->ftw.dirpath);
-			/* Only the st_mode is guaranteed to be initialized.
-			 * This is so that we can avoid the stat when d_type is
-			 * available. */
+			ep = a->ftw.ep;
+			/* Ignore hidden files when asked, and always "." and "..". */
+			if (FLAG(JSTR_IO_FTW_NOHIDDEN)) {
+				if (ep->d_name[0] == '.')
+					continue;
+			} else if (ep->d_name[0] == '.' && (ep->d_name[1] == '\0' || (ep->d_name[1] == '.' && ep->d_name[2] == '\0'))) {
+				continue;
+			}
+			name_len = JSTR_DIRENT_D_EXACT_NAMLEN(ep);
+			if (jstr_unlikely(dirpath_len + name_len >= JSTR_IO_PATH_MAX)) {
+				errno = ENAMETOOLONG;
+				step = STEP_ERROR;
+				break;
+			}
+#		if !JSTR_HAVE_DIRENT_D_TYPE
+			/* Without d_type the entry must be stat'ed to classify it. */
+			if (!USE_ATFILE)
+				a->ftw.dirpath_len = jstr_internal_io_ftw_fill_path(path, dirpath_len, ep, name_len);
+			{
+				const int stat_res = jstr_internal_io_ftw_stat_entry(dirfd, ep, path, st);
+				if (stat_res < 0) {
+					step = STEP_ERROR;
+					break;
+				}
+				if (stat_res > 0) {
+					if (FLAG(JSTR_IO_FTW_DIR | JSTR_IO_FTW_REG))
+						continue;
+					step = STEP_FUNC;
+					break;
+				}
+			}
+#		endif
+			if (jstr_internal_io_ftw_is_dir(ep, st))
+				step = STEP_DIR;
+			else if (jstr_internal_io_ftw_is_reg(ep, st))
+				step = (FLAG(JSTR_IO_FTW_DIR) && !FLAG(JSTR_IO_FTW_REG)) ? STEP_ENTRY : STEP_FILE;
 			else
-				STAT_MODE((struct stat *)a->ftw.st, a->ftw.ep);
-		} else {
-			/* If the NOSTAT flag is passed, only guarantee st_mode. */
-			STAT_OR_MODE((struct stat *)a->ftw.st, dirfd, a->ftw.ep, a->ftw.dirpath);
-		}
-func:
-		state = jstr_internal_io_ftw_map_callback(a->func(&a->ftw, a->func_args), (int)FLAG(JSTR_IO_FTW_ACTIONRETVAL), 0, JSTR_INTERNAL_IO_FTW_NEXT);
-		switch (state) {
-		case JSTR_INTERNAL_IO_FTW_NEXT: goto next_entry;
-		case JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS: goto end;
-		case JSTR_INTERNAL_IO_FTW_STOP:
-			*out_state = state;
+				step = FLAG(JSTR_IO_FTW_DIR | JSTR_IO_FTW_REG) ? STEP_ENTRY : STEP_FILE;
+			break;
+		case STEP_FILE:
+			if (a->func_match) {
+				if (FLAG(JSTR_IO_FTW_MATCHPATH)) {
+					a->ftw.dirpath_len = jstr_internal_io_ftw_fill_path(path, dirpath_len, ep, name_len);
+					if (a->func_match(a->ftw.dirpath, a->ftw.dirpath_len, a->func_match_args)) {
+						step = STEP_ENTRY;
+						break;
+					}
+				} else {
+					if (a->func_match(ep->d_name, name_len, a->func_match_args)) {
+						step = STEP_ENTRY;
+						break;
+					}
+					if (USE_ATFILE)
+						a->ftw.dirpath_len = jstr_internal_io_ftw_fill_path(path, dirpath_len, ep, name_len);
+				}
+			} else {
+				a->ftw.dirpath_len = jstr_internal_io_ftw_fill_path(path, dirpath_len, ep, name_len);
+			}
+			{
+				const int need_stat = FLAG(JSTR_IO_FTW_STATREG) ? jstr_internal_io_ftw_is_reg(ep, st) : !FLAG(JSTR_IO_FTW_NOSTAT);
+				if (!need_stat) {
+					/* Without a stat only st_mode is guaranteed. */
+					jstr_internal_io_ftw_stat_mode(st, ep);
+				} else if (jstr_internal_io_ftw_stat_entry(dirfd, ep, path, st) < 0) {
+					step = STEP_ERROR;
+					break;
+				}
+			}
+			step = STEP_FUNC;
+			break;
+		case STEP_FUNC:
+			state = jstr_internal_io_ftw_map_callback(a->func(&a->ftw, a->func_args), (int)FLAG(JSTR_IO_FTW_ACTIONRETVAL), 0, JSTR_INTERNAL_IO_FTW_NEXT);
+			switch (state) {
+			case JSTR_INTERNAL_IO_FTW_NEXT: step = STEP_ENTRY; break;
+			case JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS: step = STEP_FINISH; break;
+			case JSTR_INTERNAL_IO_FTW_STOP: step = STEP_STOP; break;
+			default: step = STEP_ERROR; break;
+			}
+			break;
+		case STEP_DIR:
+			/* Go to next entry if we don't traverse subdirectories and don't
+			 * need to call FUNC on directories. */
+			if (FLAG(JSTR_IO_FTW_NOSUBDIR) && FLAG(JSTR_IO_FTW_REG) && !FLAG(JSTR_IO_FTW_DIR)) {
+				step = STEP_ENTRY;
+				break;
+			}
+			a->ftw.dirpath_len = jstr_internal_io_ftw_fill_path(path, dirpath_len, ep, name_len);
+			if (FLAG(JSTR_IO_FTW_STATREG) || FLAG(JSTR_IO_FTW_NOSTAT)) {
+				jstr_internal_io_ftw_stat_mode(st, ep);
+			} else {
+				const int stat_res = jstr_internal_io_ftw_stat_entry(dirfd, ep, path, st);
+				if (stat_res < 0) {
+					step = STEP_ERROR;
+					break;
+				}
+				if (stat_res > 0) {
+					step = STEP_FUNC;
+					break;
+				}
+			}
+			/* Don't call FUNC on a directory if we don't need to. */
+			if (FLAG(JSTR_IO_FTW_REG) && !FLAG(JSTR_IO_FTW_DIR)) {
+				step = STEP_TRAVERSE;
+				break;
+			}
+			state = jstr_internal_io_ftw_map_callback(a->func(&a->ftw, a->func_args), (int)FLAG(JSTR_IO_FTW_ACTIONRETVAL), 0, JSTR_INTERNAL_IO_FTW_RECURSE);
+			switch (state) {
+			case JSTR_INTERNAL_IO_FTW_RECURSE: step = STEP_TRAVERSE; break;
+			case JSTR_INTERNAL_IO_FTW_NEXT: step = STEP_ENTRY; break;
+			case JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS: step = STEP_FINISH; break;
+			case JSTR_INTERNAL_IO_FTW_STOP: step = STEP_STOP; break;
+			default: step = STEP_ERROR; break;
+			}
+			break;
+		case STEP_TRAVERSE:
+			/* Don't traverse subdirectories when we don't need to. */
+			if (FLAG(JSTR_IO_FTW_NOSUBDIR)) {
+				step = STEP_ENTRY;
+				break;
+			}
+			{
+				int subfd;
+				if (!jstr_internal_io_ftw_open_subdir(dirfd, ep->d_name, &subfd)) {
+					step = STEP_ENTRY;
+					break;
+				}
+				jstr_internal_io_ftw_state_ty child_state = JSTR_INTERNAL_IO_FTW_FINISH;
+				const int child_ret = jstr_internal_io_ftw_walk(a, a->ftw.dirpath_len, subfd, &child_state);
+				state = jstr_internal_io_ftw_map_child(child_state);
+				if (state == JSTR_INTERNAL_IO_FTW_STOP)
+					step = STEP_STOP;
+				else if (state == JSTR_INTERNAL_IO_FTW_ERROR || jstr_chk(child_ret))
+					step = STEP_ERROR;
+				else
+					step = STEP_ENTRY;
+			}
+			break;
+		case STEP_FINISH:
+			*out_state = JSTR_INTERNAL_IO_FTW_FINISH;
 			closedir(dp);
 			return JSTR_RET_SUCC;
-		}
-		*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
-		closedir(dp);
-		JSTR_RETURN_ERR(JSTR_RET_ERR);
-dir:
-		/* Go to next entry if we don't traverse subdirectories and
-		 * don't need to call FUNC on directories. */
-		if (FLAG(JSTR_IO_FTW_NOSUBDIR) && FLAG(JSTR_IO_FTW_REG) && !FLAG(JSTR_IO_FTW_DIR))
-			goto next_entry;
-		FILL_PATH(a->ftw.dirpath_len, (char *)a->ftw.dirpath, dirpath_len, a->ftw.ep);
-		if (FLAG(JSTR_IO_FTW_STATREG))
-			STAT_MODE(a->ftw.st, a->ftw.ep);
-		else
-			STAT_OR_MODE(a->ftw.st, dirfd, a->ftw.ep, a->ftw.dirpath);
-		/* Don't call FUNC on directory if we don't need to. */
-		if (FLAG(JSTR_IO_FTW_REG) && !FLAG(JSTR_IO_FTW_DIR))
-			goto skip_fn;
-		state = jstr_internal_io_ftw_map_callback(a->func(&a->ftw, a->func_args), (int)FLAG(JSTR_IO_FTW_ACTIONRETVAL), 0, JSTR_INTERNAL_IO_FTW_RECURSE);
-		switch (state) {
-		case JSTR_INTERNAL_IO_FTW_RECURSE: goto skip_fn;
-		case JSTR_INTERNAL_IO_FTW_NEXT: goto next_entry;
-		case JSTR_INTERNAL_IO_FTW_SKIP_SIBLINGS: goto end;
-		case JSTR_INTERNAL_IO_FTW_STOP:
-			*out_state = state;
+		case STEP_STOP:
+			*out_state = JSTR_INTERNAL_IO_FTW_STOP;
 			closedir(dp);
 			return JSTR_RET_SUCC;
-		}
-		*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
-		closedir(dp);
-		JSTR_RETURN_ERR(JSTR_RET_ERR);
-skip_fn:
-		/* Don't traverse subdirectories when we don't need to. */
-		if (FLAG(JSTR_IO_FTW_NOSUBDIR))
-			goto next_entry;
-		/* If we have *_at functions, open d_name to get the fd.
-		 * Otherwise, no-op. */
-		int filefd = -1;
-		(void)filefd;
-		OPENAT(filefd, dirfd, a->ftw.ep->d_name, O_RDONLY | JSTR_INTERNAL_IO_O_DIRECTORY, goto next_entry);
-		jstr_internal_io_ftw_state_ty child_state = JSTR_INTERNAL_IO_FTW_FINISH;
-		int tmp = jstr_internal_io_ftw_walk(a, a->ftw.dirpath_len, filefd, &child_state);
-		state = jstr_internal_io_ftw_map_child(child_state);
-		if (state == JSTR_INTERNAL_IO_FTW_STOP) {
-			*out_state = state;
-			closedir(dp);
-			return JSTR_RET_SUCC;
-		}
-		if (state == JSTR_INTERNAL_IO_FTW_ERROR || jstr_chk(tmp)) {
+		case STEP_ERROR:
 			*out_state = JSTR_INTERNAL_IO_FTW_ERROR;
 			closedir(dp);
 			JSTR_RETURN_ERR(JSTR_RET_ERR);
 		}
-next_entry:;
 	}
-end:;
-	*out_state = JSTR_INTERNAL_IO_FTW_FINISH;
-	closedir(dp);
-	return JSTR_RET_SUCC;
 }
 #	endif
 
@@ -1650,20 +1636,8 @@ jstr_internal_io_ftw_len(struct jstr_internal_io_ftw_data *a, jstr_io_path_size_
 ;
 #	endif
 
-#	undef OPENDIR
-#	undef NONFATAL_ERR
-#	undef IS_DIR
-#	undef IS_REG
-#	undef FILL_PATH
-#	undef FILL_PATH_ALWAYS
-#	undef STAT_DO
-#	undef STAT
-#	undef STAT_ALWAYS
-#	undef STAT_MODE
-#	undef STAT_OR_MODE
 #	undef JSTR_INTERNAL_IO_O_DIRECTORY
 #	undef FLAG
-#	undef PATH_TOO_LONG
 
 #	define FLAG(x) (jstr_io_ftw_flags & (x))
 
@@ -1715,22 +1689,24 @@ jstr_io_ftw_len(const char *R dirpath, jstr_io_path_size_ty dirpath_len, jstr_io
 	char fulpath[JSTR_IO_PATH_MAX];
 	jstr_strcpy_len(fulpath, dirpath, dirpath_len);
 	int dirfd = -1;
-	(void)dirfd;
-	OPEN(dirfd, fulpath, O_RDONLY, JSTR_RETURN_ERR(JSTR_RET_ERR));
+#		if USE_ATFILE
+	dirfd = open(fulpath, O_RDONLY);
+	if (jstr_unlikely(dirfd < 0))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
+#		endif
 	struct stat st;
 	struct jstr_internal_io_ftw_data data;
 	data.ftw.dirpath = fulpath;
 	data.ftw.st = &st;
 	data.ftw.ep = NULL;
-	/* This will avoid things like //some/path if DIRPATH is /. */
-	if (jstr_unlikely(dirpath_len == 1) && jstr_unlikely(*dirpath == '/')) {
-		data.ftw.dirpath_len = 0;
-		goto ftw;
-	}
 	data.ftw.dirpath_len = dirpath_len;
+	/* A "/" root gets a zero-length dirpath so children are built as
+	 * "/name" instead of "//name". The stat below still uses FULPATH. */
+	if (jstr_unlikely(dirpath_len == 1) && jstr_unlikely(*dirpath == '/'))
+		data.ftw.dirpath_len = 0;
 	if (USE_ATFILE) {
 		if (jstr_unlikely(fstat(dirfd, &st))) {
-			CLOSE(dirfd, );
+			(void)jstr_internal_io_ftw_close(&dirfd);
 			JSTR_RETURN_ERR(JSTR_RET_ERR);
 		}
 	} else {
@@ -1740,18 +1716,17 @@ jstr_io_ftw_len(const char *R dirpath, jstr_io_path_size_ty dirpath_len, jstr_io
 	/* If DIRPATH is a directory, call FUNC on directory when needed and
 	 * call ftw. */
 	if (jstr_likely(S_ISDIR(data.ftw.st->st_mode))) {
-ftw:;
 		if (FLAG(JSTR_IO_FTW_REG))
 			if (!FLAG(JSTR_IO_FTW_DIR))
 				goto file;
 		int tmp = func(&data.ftw, func_args);
 		jstr_internal_io_ftw_state_ty root_state = jstr_internal_io_ftw_map_callback(tmp, (int)FLAG(JSTR_IO_FTW_ACTIONRETVAL), 1, JSTR_INTERNAL_IO_FTW_RECURSE);
 		if (root_state == JSTR_INTERNAL_IO_FTW_STOP) {
-			CLOSE(dirfd, );
+			(void)jstr_internal_io_ftw_close(&dirfd);
 			return (jstr_ret_ty)JSTR_IO_FTW_RET_STOP;
 		}
 		if (root_state == JSTR_INTERNAL_IO_FTW_ERROR) {
-			CLOSE(dirfd, );
+			(void)jstr_internal_io_ftw_close(&dirfd);
 			JSTR_RETURN_ERR(JSTR_RET_ERR);
 		}
 file:;
@@ -1764,7 +1739,8 @@ file:;
 		return tmp;
 	}
 	/* DIRPATH is not a directory. */
-	CLOSE(dirfd, JSTR_RETURN_ERR(JSTR_RET_ERR));
+	if (jstr_unlikely(jstr_internal_io_ftw_close(&dirfd)))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	if (FLAG(JSTR_IO_FTW_REG))
 		if (jstr_unlikely(!S_ISREG(data.ftw.st->st_mode)))
 			return JSTR_RET_SUCC;
@@ -1790,9 +1766,6 @@ file:;
 ;
 #	endif
 
-#	undef OPEN
-#	undef OPENAT
-#	undef CLOSE
 #	undef USE_ATFILE
 #	undef FLAG
 

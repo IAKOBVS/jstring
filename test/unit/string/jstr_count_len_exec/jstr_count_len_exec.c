@@ -43,7 +43,9 @@ main(void)
 	RCHECK(jstr_count_len_exec(&t, "aaaa", 4, "aa", 2) == 2);
 	RCHECK(jstr_count_len_exec(&t, "aaaaa", 5, "aa", 2) == 2);
 	RCHECK(jstr_count_len_exec(&t, "aaa", 3, "aa", 2) == 1);
+	jstr_memmem_comp(&t, "abc", 3);
 	RCHECK(jstr_count_len_exec(&t, "abcabcabc", 9, "abc", 3) == 3);
+	jstr_memmem_comp(&t, "abcd", 4);
 	RCHECK(jstr_count_len_exec(&t, "abcabcabc", 9, "abcd", 4) == 0);
 	{
 		const char bin[8] = { 'a', 0, 'b', 'a', 0, 'b', 'c', 0 };

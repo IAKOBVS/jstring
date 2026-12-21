@@ -100,6 +100,8 @@ cb_return_seven(const struct JSTR_IO_FTW *ftw, const void *args)
 }
 
 static int root_slash_checked;
+static int root_dir_checked;
+static int root_file_checked;
 
 static int
 cb_root_slash(const struct JSTR_IO_FTW *ftw, const void *args)
@@ -108,8 +110,35 @@ cb_root_slash(const struct JSTR_IO_FTW *ftw, const void *args)
 	if (ftw->ep == NULL) {
 		root_slash_checked = 1;
 		assert(ftw->dirpath_len == 0);
+		/* Only the pointer is pinned here; st contents for "/" are
+		 * covered by the IO-2 contradiction test. */
 		assert(ftw->st != NULL);
 		assert(strcmp(ftw->dirpath, "/") == 0);
+	}
+	return JSTR_IO_FTW_RET_STOP;
+}
+
+static int
+cb_root_dir(const struct JSTR_IO_FTW *ftw, const void *args)
+{
+	const char *root = (const char *)args;
+	if (ftw->ep == NULL) {
+		root_dir_checked = 1;
+		assert(ftw->dirpath_len == (jstr_io_path_size_ty)strlen(root));
+		assert(strcmp(ftw->dirpath, root) == 0);
+		assert(S_ISDIR(ftw->st->st_mode));
+	}
+	return JSTR_IO_FTW_RET_STOP;
+}
+
+static int
+cb_root_file(const struct JSTR_IO_FTW *ftw, const void *args)
+{
+	(void)args;
+	if (ftw->ep == NULL) {
+		root_file_checked = 1;
+		assert(ftw->dirpath_len == (jstr_io_path_size_ty)strlen(ftw->dirpath));
+		assert(S_ISREG(ftw->st->st_mode));
 	}
 	return JSTR_IO_FTW_RET_STOP;
 }
@@ -155,6 +184,18 @@ main(void)
 	ret = jstr_io_ftw_len("/", 1, cb_root_slash, NULL, JSTR_IO_FTW_DIR | JSTR_IO_FTW_NOSUBDIR | JSTR_IO_FTW_ACTIONRETVAL, NULL, NULL);
 	assert(ret == JSTR_RET_SUCC);
 	assert(root_slash_checked);
+
+	/* A directory root reports ep == NULL and a stat of the root itself. */
+	root_dir_checked = 0;
+	ret = jstr_io_ftw_len(f.root, (jstr_io_path_size_ty)strlen(f.root), cb_root_dir, f.root, JSTR_IO_FTW_DIR | JSTR_IO_FTW_ACTIONRETVAL, NULL, NULL);
+	assert(ret == JSTR_RET_SUCC);
+	assert(root_dir_checked);
+
+	/* A file root reports ep == NULL and a regular-file stat. */
+	root_file_checked = 0;
+	ret = jstr_io_ftw_len(f.file, (jstr_io_path_size_ty)strlen(f.file), cb_root_file, NULL, JSTR_IO_FTW_ACTIONRETVAL, NULL, NULL);
+	assert(ret == JSTR_RET_SUCC);
+	assert(root_file_checked);
 
 	fixture_free(&f);
 	return 0;

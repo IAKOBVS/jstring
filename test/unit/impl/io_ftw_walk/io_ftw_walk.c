@@ -19,6 +19,13 @@
 #include "jstr.h"
 #include "io.h"
 
+/* io.h only consumes the caller's dirfd when it can use fdopendir/openat. */
+#if defined(JSTR_HAVE_FDOPENDIR) && defined(JSTR_HAVE_ATFILE) && JSTR_HAVE_FDOPENDIR && JSTR_HAVE_ATFILE
+#	define TEST_WALK_OWNS_DIRFD 1
+#else
+#	define TEST_WALK_OWNS_DIRFD 0
+#endif
+
 struct fixture {
 	char root[128];
 	char sub[160];
@@ -121,6 +128,15 @@ open_rootdir(const struct jstr_internal_io_ftw_data *a)
 	return dirfd;
 }
 
+/* The fallback walk (no fdopendir/openat) ignores dirfd and leaves it to the
+ * caller, so close it before comparing fd counts. */
+static void
+release_dirfd(int dirfd)
+{
+	if (!TEST_WALK_OWNS_DIRFD)
+		assert(close(dirfd) == 0);
+}
+
 static void
 test_walk_stop(void)
 {
@@ -133,6 +149,7 @@ test_walk_stop(void)
 	int before = count_fds();
 	int dirfd = open_rootdir(&a);
 	int ret = jstr_internal_io_ftw_walk(&a, a.ftw.dirpath_len, dirfd, &st);
+	release_dirfd(dirfd);
 	int after = count_fds();
 	assert(ret == JSTR_RET_SUCC);
 	assert(st == JSTR_INTERNAL_IO_FTW_STOP);
@@ -155,6 +172,7 @@ test_walk_finish(void)
 	int before = count_fds();
 	int dirfd = open_rootdir(&a);
 	int ret = jstr_internal_io_ftw_walk(&a, a.ftw.dirpath_len, dirfd, &st);
+	release_dirfd(dirfd);
 	int after = count_fds();
 	assert(ret == JSTR_RET_SUCC);
 	assert(st == JSTR_INTERNAL_IO_FTW_FINISH);
@@ -177,6 +195,7 @@ test_walk_error(void)
 	int before = count_fds();
 	int dirfd = open_rootdir(&a);
 	int ret = jstr_internal_io_ftw_walk(&a, a.ftw.dirpath_len, dirfd, &st);
+	release_dirfd(dirfd);
 	int after = count_fds();
 	assert(ret == JSTR_RET_ERR);
 	assert(st == JSTR_INTERNAL_IO_FTW_ERROR);
@@ -198,6 +217,7 @@ test_ftw_len_direct(void)
 	int before = count_fds();
 	int dirfd = open_rootdir(&a);
 	int ret = jstr_internal_io_ftw_len(&a, a.ftw.dirpath_len, dirfd);
+	release_dirfd(dirfd);
 	int after = count_fds();
 	assert(ret == JSTR_RET_SUCC);
 	assert(calls >= 1);

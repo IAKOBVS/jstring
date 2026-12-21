@@ -97,6 +97,18 @@ Benchmarks: `bench-strmisc.c` (new). 500KB buffer, 200 iterations. Measured befo
 
 ---
 
+## 2c. Regex replace rebuild path
+
+Benchmarks: `bench-regreplace.c` (new). 200KB buffer with a digit every 64 bytes, pattern `\([0-9]\)`, replacement `\1\1\1\1\1`, `nmatch = 2`, 20 iterations. "Before" is the same library with the caller-side prefix `memmove` reinserted in the backref rebuild loop; "after" is the current tree.
+
+| Implementation | Time (s) |
+|:---|---:|
+| in-place backref replace, before (redundant prefix `memmove`) | 0.01791 / 0.01763 / 0.01756 |
+| in-place backref replace, after (prefix moved once by commit) | 0.01739 / 0.01765 / 0.01746 |
+| naive out-of-place baseline (`jstr_re_exec_len` + separate output buffer) | 0.01177 |
+
+**Observation:** The redundant `memmove` removal shows no measurable gain (0-2%, within run-to-run noise): each iteration runs thousands of `regexec` calls, which dominate the prefix copy of ~63 bytes per match. The change is kept for correctness (the old pre-copy could overwrite backreference group bytes before they were read) and readability, not as a performance win; there was no OPTIMIZATIONS.md estimate for it. The naive out-of-place baseline is faster than the in-place API here because it does no capacity/offset bookkeeping per match and writes into a preallocated buffer; the in-place variant's benefit is memory reuse, not throughput on this workload.
+
 ## 3. memspn / memcspn
 
 Benchmarks: `bench-memspn.c`
