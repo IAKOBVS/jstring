@@ -2,6 +2,7 @@
 /* Copyright (c) 2023-2026 James Tirta Halim <tirtajames45 at gmail dot com> */
 
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "rigor.h"
@@ -44,6 +45,19 @@ main(void)
 		char *p = jstr_repeat_len_unsafe_p(b, 0, 1);
 		RCHECK(p == b);
 		RCHECK(b[0] == 0);
+	}
+	/* Overflow must be rejected without modifying the buffer. */
+	{
+		char b[8] = "AB";
+		RCHECK(jstr_repeat_len_unsafe_p(b, 2, SIZE_MAX) == NULL);
+		RCHECK(!strcmp(b, "AB"));
+		RCHECK(jstr_repeat_len_unsafe_p(b, SIZE_MAX, 2) == NULL);
+		RCHECK(!strcmp(b, "AB"));
+		RCHECK(jstr_repeat_len_unsafe_p(b, 1, SIZE_MAX) == NULL);
+		RCHECK(!strcmp(b, "AB"));
+		/* n == 1 must be guarded too: sz * 1 + 1 overflows. */
+		RCHECK(jstr_repeat_len_unsafe_p(b, SIZE_MAX, 1) == NULL);
+		RCHECK(!strcmp(b, "AB"));
 	}
 
 	rigor_srand(0x52455054u);

@@ -28,7 +28,7 @@ Covered via no-SIMD build: `memrchr` (all main paths), `memcasechr` (all paths),
 
 ### string.h (2 lines)
 - Line 701: `ne_len == 0` path in `jstr_strcasestr_len` — unreachable in library mode (early return via `jstr_memmem` at line 692). Reachable only in `JSTR_TEST=1` mode.
-- Line 1595: `to_copy = rem` in `jstr_repeat_len_unsafe_p` — only when `sz * n` doesn't divide evenly, which requires `to_copy > rem` on the last iteration. Since normal iteration always has `rem % sz == 0`, this is only reachable via integer overflow in `sz * n`.
+- Line 1595: `to_copy = rem` in `jstr_repeat_len_unsafe_p` — unreachable (overflow rejected): the function now returns NULL when `sz * n + 1` overflows, so `rem % sz == 0` on every iteration and `to_copy > rem` never holds.
 
 ### stdstring.h (1 line)
 - Line 500: `JSTR_RETURN_ERR_P(NULL)` in `jstr_strdup_len` — only calls `jstr_errdie` with `JSTR_PANIC=1`.

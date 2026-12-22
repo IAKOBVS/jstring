@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "test.h"
 #include "rigor.h"
@@ -44,5 +46,27 @@ main(void)
 			}
 		}
 	}
+
+#ifndef JSTR_HAVENT_MEMMEM_SIMD
+	/* A page-crossing needle longer than one vector: the memcpy fallback
+	 * must not copy more than VEC_SIZE bytes into the stack vector. */
+	{
+		const long page = sysconf(_SC_PAGESIZE);
+		assert(page > 0);
+		const size_t nl = VEC_SIZE * 8;
+		unsigned char *const map = mmap(NULL, (size_t)page * 2, PROT_READ | PROT_WRITE,
+		                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		assert(map != MAP_FAILED);
+		unsigned char *const ne_p = map + (size_t)page - 1;
+		memset(ne_p, 'a', nl);
+		unsigned char *const hs_p = malloc(nl + VEC_SIZE);
+		assert(hs_p != NULL);
+		memset(hs_p, 'a', nl + VEC_SIZE);
+		void *const got = jstr_internal_simd_memmem(hs_p, nl + VEC_SIZE, ne_p, nl);
+		assert(got == NULL || ((unsigned char *)got >= hs_p && (size_t)((unsigned char *)got - hs_p) + nl <= nl + VEC_SIZE));
+		free(hs_p);
+		munmap(map, (size_t)page * 2);
+	}
+#endif
 	return EXIT_SUCCESS;
 }

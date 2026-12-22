@@ -192,6 +192,8 @@ JSTR_CONCAT(JSTR_INTERNAL_MUSL_FUNC_NAME, _exec)(const jstr_internal_twoway_ty *
 JSTR_NOEXCEPT
 {
 	JSTR_ASSERT_DEBUG(t->needle_len != (size_t)-1, "Trying to call jstr_*exec before compiling with jstr_*comp.");
+	if (jstr_unlikely(t->needle_len == 0))
+		return (char *)hs;
 	int c;
 	size_t k;
 	size_t memory = 0;

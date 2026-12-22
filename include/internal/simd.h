@@ -1254,7 +1254,7 @@ JSTR_NOEXCEPT
 	if (JSTR_PTR_NOT_CROSSING_PAGE(ne, VEC_SIZE, JSTR_PAGE_SIZE) || ne_len == VEC_SIZE)
 		nv = LOADU((const VEC *)ne);
 	else
-		memcpy(&nv, ne, ne_len);
+		memcpy(&nv, ne, JSTR_MIN(ne_len, VEC_SIZE));
 	const unsigned int off_s = JSTR_DIFF(h, JSTR_PTR_ALIGN_DOWN(h, VEC_SIZE));
 	unsigned int off_e = (JSTR_DIFF(end, (h - n)) < VEC_SIZE) ? VEC_SIZE - (unsigned int)(end - (h - n)) - 1 : 0;
 	h -= off_s;

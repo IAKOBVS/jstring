@@ -2468,6 +2468,10 @@ void
 jstr_revcpy_len(char *R dst, const char *R src, size_t src_len) JSTR_NOEXCEPT
 #ifdef JSTR_IMPLEMENTATION
 {
+	if (src_len == 0) {
+		*dst = '\0';
+		return;
+	}
 	src += src_len - 1;
 	for (; src_len--; *dst++ = *src--) {}
 	*dst = '\0';
@@ -2521,6 +2525,8 @@ void
 jstr_rev_len(char *s, size_t sz) JSTR_NOEXCEPT
 #ifdef JSTR_IMPLEMENTATION
 {
+	if (sz == 0)
+		return;
 	char *e = s + sz - 1;
 	int c;
 	for (; s < e;) {
@@ -2880,8 +2886,10 @@ jstr_strtok(const char **R save_ptr, const char *R delim) JSTR_NOEXCEPT
  * @param sz size_t sz Length in bytes of the input.
  * @param n size_t n Number of bytes to inspect.
  *
- * @return char * Pointer to the terminating NUL byte of the result (never NULL).
+ * @return char * Pointer to the terminating NUL byte of the result, or NULL
+ *         when sz * n + 1 overflows size_t.
  *
+ * @note The destination must have room for sz * n + 1 bytes.
  * @note Pointers must be non-NULL unless otherwise stated; size 0 is accepted
  *       where a length is provided; binary data with embedded NULs requires
  *       the corresponding `_mem` variant.
@@ -2895,6 +2903,10 @@ jstr_repeat_len_unsafe_p(char *s, size_t sz, size_t n) JSTR_NOEXCEPT
 		*s = '\0';
 		return s;
 	}
+	/* Mirror the jstr_repeat_len guard: sz * n + 1 must fit. This also
+	 * covers n == 1, where s + sz would otherwise be out of bounds. */
+	if (jstr_unlikely(n != 0 && sz > (SIZE_MAX - 1) / n))
+		JSTR_RETURN_ERR_P(NULL);
 	if (jstr_unlikely(n < 2))
 		return s + sz;
 	size_t total = sz * n;

@@ -21,8 +21,10 @@ main(void)
 
 	{
 		const char *p = jstr_strstrnul(hs, "");
-		assert(p == hs + sizeof hs - 1);
-		assert(*p == '\0');
+		assert(p == hs);
+		assert(*p == 'h');
+		assert(jstr_strstrnul_len(hs, sizeof hs - 1, "", 0) == hs);
+		assert(strstr(hs, "") == hs);
 	}
 
 	assert(jstr_startscase("abc", "ABC") == 1);

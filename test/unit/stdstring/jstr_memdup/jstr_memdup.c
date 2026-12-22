@@ -22,11 +22,11 @@ check_len(size_t n)
 	rigor_fill(src, n, 1); /* embedded NULs allowed */
 
 	void *p = jstr_memdup(src, n);
+	assert(p != NULL);
 	if (n == 0) {
-		free(p); /* malloc(0) may return NULL or a unique pointer */
+		free(p);
 		return;
 	}
-	assert(p != NULL);
 	assert(p != (void *)src);
 	assert(memcmp(p, src, n) == 0);
 
@@ -64,9 +64,10 @@ main(void)
 		free(p);
 	}
 
-	/* n == 0 needs no dereference of the source. */
+	/* n == 0 needs no dereference of the source and yields a freeable pointer. */
 	{
 		void *p = jstr_memdup(NULL, 0);
+		assert(p != NULL);
 		free(p);
 	}
 

@@ -96,6 +96,7 @@ static JSTR_ATTR_INLINE void
 jstr_internal_inplace_init(jstr_internal_inplace_it_ty *it, char *base, size_t *sz, size_t start_idx, size_t n, jstr_internal_inplace_zero_ty zero)
 {
 	JSTR_ASSERT_DEBUG(sz != NULL, "inplace init: sz is NULL.");
+	JSTR_ASSERT_DEBUG(base != NULL || *sz == 0, "inplace init: NULL base with nonzero size.");
 	JSTR_ASSERT_DEBUG(start_idx <= *sz, "inplace init: start_idx is past end.");
 	it->base = base;
 	it->dst_base = base;
@@ -260,6 +261,7 @@ jstr_internal_inplace_stage(jstr_internal_inplace_it_ty *it, const char *match, 
 {
 	JSTR_ASSERT_DEBUG(match >= it->src, "inplace stage: match is before src.");
 	JSTR_ASSERT_DEBUG(it->src > it->end || match <= it->end, "inplace stage: match is past end.");
+	JSTR_ASSERT_DEBUG(match > it->end || find_len <= JSTR_DIFF(it->end, match), "inplace stage: match length is past end.");
 	it->find_len = find_len;
 	it->prefix_len = JSTR_DIFF(match, it->src);
 }
@@ -296,6 +298,7 @@ jstr_internal_inplace_allow_one_empty(jstr_internal_inplace_it_ty *it)
 static JSTR_ATTR_INLINE int
 jstr_internal_inplace_scan_memchr(jstr_internal_inplace_it_ty *it, int c, size_t *find_len)
 {
+	JSTR_ASSERT_DEBUG(it->src_e <= it->end, "inplace scan_memchr: source cursor is past end.");
 	const char *const match = (const char *)memchr(it->src_e, c, (size_t)JSTR_DIFF(it->end, it->src_e));
 	if (match == NULL)
 		return 0;
@@ -307,6 +310,7 @@ jstr_internal_inplace_scan_memchr(jstr_internal_inplace_it_ty *it, int c, size_t
 static JSTR_ATTR_INLINE int
 jstr_internal_inplace_scan_strchrnul(jstr_internal_inplace_it_ty *it, int c, size_t *find_len)
 {
+	JSTR_ASSERT_DEBUG(it->src_e <= it->end, "inplace scan_strchrnul: source cursor is past end.");
 	const char *const match = jstr_strchrnul(it->src_e, c);
 	if (*match == '\0')
 		return 0;
@@ -318,6 +322,7 @@ jstr_internal_inplace_scan_strchrnul(jstr_internal_inplace_it_ty *it, int c, siz
 static JSTR_ATTR_INLINE int
 jstr_internal_inplace_scan_memmem(jstr_internal_inplace_it_ty *it, const jstr_twoway_ty *t, const char *find, size_t find_len, size_t *match_len)
 {
+	JSTR_ASSERT_DEBUG(it->src_e <= it->end, "inplace scan_memmem: source cursor is past end.");
 	const char *const match = (const char *)jstr_memmem_exec(t, it->src_e, (size_t)JSTR_DIFF(it->end, it->src_e), find, find_len);
 	if (match == NULL)
 		return 0;
@@ -329,6 +334,7 @@ jstr_internal_inplace_scan_memmem(jstr_internal_inplace_it_ty *it, const jstr_tw
 static JSTR_ATTR_INLINE int
 jstr_internal_inplace_scan_reject(jstr_internal_inplace_it_ty *it, const char *reject, size_t *find_len)
 {
+	JSTR_ASSERT_DEBUG(it->src_e <= it->end, "inplace scan_reject: source cursor is past end.");
 	it->src_e += strcspn(it->src_e, reject);
 	if (*it->src_e == '\0')
 		return 0;
@@ -440,6 +446,7 @@ jstr_internal_inplace_commit_advance(jstr_internal_inplace_it_ty *it)
 static JSTR_ATTR_INLINE void
 jstr_internal_inplace_commit(jstr_internal_inplace_it_ty *it, const char *rplc, size_t rplc_len)
 {
+	JSTR_ASSERT_DEBUG(rplc != NULL || rplc_len == 0, "inplace commit: NULL replacement with nonzero length.");
 	jstr_internal_inplace_commit_prefix(it);
 	if (rplc_len)
 		it->dst = (char *)jstr_mempcpy(it->dst, rplc, rplc_len);
@@ -609,6 +616,7 @@ jstr_internal_inplace_commit_manual_consumed(jstr_internal_inplace_it_ty *it, si
 static JSTR_ATTR_INLINE void
 jstr_internal_inplace_commit_ov(jstr_internal_inplace_it_ty *it, const char *rplc, size_t rplc_len)
 {
+	JSTR_ASSERT_DEBUG(rplc != NULL || rplc_len == 0, "inplace commit_ov: NULL replacement with nonzero length.");
 	jstr_internal_inplace_commit_prefix(it);
 	it->dst = (char *)jstr_mempmove(it->dst, rplc, rplc_len);
 	it->src += it->find_len;

@@ -68,6 +68,10 @@ main(void)
 		assert(out[1] == 'y' && out[2] == 'z' && out[3] == 'w');
 	}
 
+	/* The documented contract requires a non-NULL destination only when
+	 * n > 0: n == 0 with a NULL destination must not dereference it. */
+	jstr_strcpy_len(NULL, NULL, 0);
+
 	/* all-0xff payload copied verbatim. */
 	{
 		unsigned char src[64], dst[65];

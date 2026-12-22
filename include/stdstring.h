@@ -813,6 +813,13 @@ void
 jstr_strcpy_len(char *R dst, const char *R src, size_t n) JSTR_NOEXCEPT
 #ifdef JSTR_IMPLEMENTATION
 {
+	JSTR_ASSERT_DEBUG(dst != NULL || n == 0, "strcpy_len: NULL destination with nonzero length.");
+	JSTR_ASSERT_DEBUG(src != NULL || n == 0, "strcpy_len: NULL source with nonzero length.");
+	if (n == 0) {
+		if (dst != NULL)
+			*dst = '\0';
+		return;
+	}
 	*(char *)jstr_mempcpy(dst, src, n) = '\0';
 }
 #else
@@ -881,7 +888,8 @@ jstr_memccpy(void *R dst, const void *R src, int c, size_t n) JSTR_NOEXCEPT
  * @param s  Source buffer; must be non-null when @p n > 0.
  * @param n  Number of bytes to copy.
  * @return Newly allocated buffer (caller frees), or NULL on allocation
- *         failure.
+ *         failure. For @p n == 0 the result is a unique, freeable, non-NULL
+ *         pointer, so NULL always means allocation failure.
  */
 JSTR_ATTR_MALLOC
 JSTR_FUNC
@@ -889,7 +897,7 @@ void *
 jstr_memdup(const void *R s, size_t n) JSTR_NOEXCEPT
 #ifdef JSTR_IMPLEMENTATION
 {
-	void *p = malloc(n);
+	void *p = malloc(jstr_likely(n != 0) ? n : 1);
 	if (jstr_unlikely(p == NULL))
 		return NULL;
 	if (jstr_likely(n != 0))
@@ -915,6 +923,8 @@ char *
 jstr_strdup_len(const char *R s, size_t n) JSTR_NOEXCEPT
 #ifdef JSTR_IMPLEMENTATION
 {
+	JSTR_ASSERT_DEBUG(s != NULL || n == 0, "strdup_len: NULL source with nonzero length.");
+	JSTR_ASSERT_DEBUG(n != SIZE_MAX, "strdup_len: length overflows the terminator.");
 	char *p = (char *)malloc(JSTR_SIZE_ADD_SAT(n, 1));
 	if (jstr_likely(p != NULL)) {
 		jstr_stpcpy_len(p, s, n);
