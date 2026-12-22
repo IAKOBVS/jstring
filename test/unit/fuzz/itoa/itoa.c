@@ -108,10 +108,12 @@ fuzz_itoa(size_t iter)
 
 		/* --- thousand-sep variants --- */
 		char sep = ',';
+		ref_ulltoa_p(val, ref_buf, base);
 		memset(j_buf, 0xAA, sizeof(j_buf));
 		je = jstr_ulltoa_thousep_p(val, j_buf, base, sep);
 		assert(*je == '\0');
-		if (val <= 999) {
+		if (base != 10 || val <= 999) {
+			/* Separators apply to base 10 only, and not below 1000. */
 			assert(ref_streq(j_buf, ref_buf));
 		} else {
 			/* at least check format: groups of 3 separated by sep */

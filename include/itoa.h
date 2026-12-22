@@ -131,6 +131,7 @@ jstr_ulltoa_p(unsigned long long number, char *R buf, unsigned int base) JSTR_NO
 			while ((number /= base) != 0);                            \
 			break
 	char *start = buf;
+	JSTR_ASSERT_DEBUG(base >= 2 && base <= 36, "jstr_ulltoa_p: base must be in [2, 36]");
 	switch (base) {
 	case 10:
 		if (number <= 9) {
