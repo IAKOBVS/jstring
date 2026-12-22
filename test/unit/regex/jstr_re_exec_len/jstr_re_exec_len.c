@@ -85,6 +85,9 @@ main(void)
 		{".", 0, "", 0, 0, 0, 0, 0},
 		{"", 0, "", 0, 0, 1, 0, 0},
 		{"", 0, "abc", 3, 0, 1, 0, 0},
+		/* A zero-length window must not let a pattern match past it. */
+		{"b", 0, "abc", 0, 0, 0, 0, 0},
+		{"a.c", 0, "abc", 0, 0, 0, 0, 0},
 		{"[0-9]+", JSTR_RE_CF_EXTENDED, "ab123", 5, 0, 1, 2, 5},
 		{"[0-9]+", JSTR_RE_CF_EXTENDED, "ab123", 4, 0, 1, 2, 4},
 		{"a\\|b", 0, "xxb", 3, 0, 1, 2, 3},

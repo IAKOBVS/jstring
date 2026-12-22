@@ -666,13 +666,11 @@ jstr_re_exec(const jstr_re_ty *R preg, const char *R s, size_t nmatch, regmatch_
  * (when available). Handles empty haystacks safely.
  *
  * @pre preg and s are non-NULL and preg was compiled by jstr_re_comp; sz
- *      is the byte length of the window, and when sz == 0 s must still
- *      be NUL-terminated per the char * convention. pmatch may be NULL
- *      only when nmatch == 0.
+ *      is the byte length of the window. pmatch may be NULL only when
+ *      nmatch == 0.
  * @param preg const jstr_re_ty *R preg Compiled regex (non-NULL).
  * @param s const char *R s Buffer (non-NULL, not necessarily NUL-terminated within sz).
- *                   When sz == 0, s must be NUL-terminated (strlen(s) == 0)
- *                   per the `char *` convention.
+ *                   When sz == 0 the window is empty and s is not read.
  * @param sz size_t sz Length in bytes of `s`.
  * @param nmatch size_t nmatch Number of regmatch_t slots.
  * @param pmatch regmatch_t *R pmatch Match result array (may be NULL if nmatch == 0).
@@ -710,8 +708,9 @@ jstr_re_exec_len(const jstr_re_ty *R preg, const char *R s, size_t sz, size_t nm
 		 * jstr_re_match_len) but there is no pmatch window to scope the
 		 * match to. A stale/uninitialized pmatch would make glibc read
 		 * bogus rm_so/rm_eo bounds (SEGV on empty haystacks). Match the
-		 * NUL-terminated string with STARTEND cleared. */
-		return (jstr_re_ret_ty)regexec(&preg->reg, s, nmatch, pmatch, eflags & ~JSTR_RE_EF_STARTEND);
+		 * empty string with STARTEND cleared: matching `s` itself would
+		 * let a pattern match outside the zero-length window. */
+		return (jstr_re_ret_ty)regexec(&preg->reg, "", nmatch, pmatch, eflags & ~JSTR_RE_EF_STARTEND);
 	}
 	/* REG_STARTEND takes its window from pmatch[0], so a local window is
 	 * required whenever the caller asked for no match slots (the API
