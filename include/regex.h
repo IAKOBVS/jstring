@@ -725,6 +725,7 @@ jstr_re_exec_len(const jstr_re_ty *R preg, const char *R s, size_t sz, size_t nm
 #		ifdef JSTR_RE_EF_STARTEND
 	return (jstr_re_ret_ty)regexec(&preg->reg, s, nout, m, eflags | JSTR_RE_EF_STARTEND);
 #		else
+	(void)sz;
 	return (jstr_re_ret_ty)regexec(&preg->reg, s, nmatch, pmatch, eflags);
 #		endif
 }
@@ -910,7 +911,11 @@ jstr_re_match_len(const jstr_re_ty *R preg, const char *R s, size_t sz, int efla
 #	ifdef JSTR_IMPLEMENTATION
 {
 	regmatch_t rm;
+#	ifdef JSTR_RE_EF_STARTEND
 	return jstr_re_exec_len(preg, s, sz, 0, &rm, eflags | JSTR_RE_EF_STARTEND);
+#	else
+	return jstr_re_exec_len(preg, s, sz, 0, &rm, eflags);
+#	endif
 }
 #	else
 ;
