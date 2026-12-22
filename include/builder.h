@@ -293,6 +293,7 @@ jstr_ret_ty
 jstr_reserve(char *R *R s, size_t *R sz, size_t *R cap, size_t new_cap) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
+	JSTR_ASSERT_DEBUG(*sz <= *cap, "reserve: size exceeds capacity.");
 	if (new_cap <= *cap)
 		return JSTR_RET_SUCC;
 	const jstr_ret_ty ret = jstr_reservealways(s, sz, cap, new_cap);
@@ -548,16 +549,18 @@ jstr_cat(char *R *R s, size_t *R sz, size_t *R cap, const jstr_cat_arg_ty *args,
 {
 	size_t total = 0;
 	for (size_t i = 0; i < nargs; i++)
-		total += args[i].size;
+		total = JSTR_SIZE_ADD_SAT(total, args[i].size);
 	if (jstr_unlikely(total == 0))
 		return JSTR_RET_SUCC;
 	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, total), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
+	JSTR_ASSERT_DEBUG(total < *cap - *sz, "cat: reserved capacity does not fit the chunks.");
 	char *p = *s + *sz;
 	*sz += total;
 	for (size_t i = 0; i < nargs; i++) {
 		JSTR_ASSERT_DEBUG(args[i].ptr != NULL || args[i].size == 0, "cat: NULL chunk with nonzero size.");
-		memcpy(p, args[i].ptr, args[i].size);
+		if (args[i].size != 0)
+			memcpy(p, args[i].ptr, args[i].size);
 		p += args[i].size;
 	}
 	*p = '\0';
@@ -699,8 +702,10 @@ jstr_append_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R src, si
 #	ifdef JSTR_IMPLEMENTATION
 {
 	const size_t old_sz = *sz;
+	JSTR_ASSERT_DEBUG(src != NULL || src_len == 0, "append_len: NULL source with nonzero length.");
 	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, src_len), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
+	JSTR_ASSERT_DEBUG(*sz < *cap && src_len <= *cap - *sz - 1, "append_len: reserved capacity does not fit source and terminator.");
 	*sz = JSTR_DIFF(jstr_append_len_unsafe_p(*s, *sz, src, src_len), *s);
 	JSTR_ASSERT_DEBUG(*sz == old_sz + src_len, "append_len: size not advanced by src_len.");
 	JSTR_ASSERT_DEBUG(*sz < *cap, "append_len: size does not leave room for the terminator.");
@@ -878,6 +883,7 @@ jstr_pushbackn(char *R *R s, size_t *R sz, size_t *R cap, int c, size_t n) JSTR_
 	const size_t old_sz = *sz;
 	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, n), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
+	JSTR_ASSERT_DEBUG(*sz < *cap && n <= *cap - *sz - 1, "pushbackn: reserved capacity does not fit n copies and terminator.");
 	*sz = JSTR_DIFF(jstr_pushbackn_len_unsafe_p(*s, *sz, c, n), *s);
 	JSTR_ASSERT_DEBUG(*sz == old_sz + n, "pushbackn: size not advanced by n.");
 	return JSTR_RET_SUCC;
@@ -934,6 +940,7 @@ jstr_pushfrontn(char *R *R s, size_t *R sz, size_t *R cap, int c, size_t n) JSTR
 	const size_t old_sz = *sz;
 	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, n), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
+	JSTR_ASSERT_DEBUG(*sz < *cap && n <= *cap - *sz - 1, "pushfrontn: reserved capacity does not fit n copies and terminator.");
 	*sz = JSTR_DIFF(jstr_pushfrontn_len_unsafe_p(*s, *sz, c, n), *s);
 	JSTR_ASSERT_DEBUG(*sz == old_sz + n, "pushfrontn: size not advanced by n.");
 	JSTR_ASSERT_DEBUG((*s)[*sz] == '\0', "pushfrontn: missing NUL terminator.");
@@ -1045,8 +1052,10 @@ jstr_ret_ty
 jstr_assign_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R src, size_t src_len) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
+	JSTR_ASSERT_DEBUG(src != NULL || src_len == 0, "assign_len: NULL source with nonzero length.");
 	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, src_len), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
+	JSTR_ASSERT_DEBUG(*sz < *cap && src_len <= *cap - *sz - 1, "assign_len: reserved capacity does not fit source and terminator.");
 	jstr_strcpy_len(*s, src, src_len);
 	*sz = src_len;
 	JSTR_ASSERT_DEBUG(*sz < *cap && (*s)[*sz] == '\0', "assign_len: buffer invariant broken.");
@@ -1278,6 +1287,10 @@ jstr_vsprintf_maxlen(va_list ap, const char *fmt) JSTR_NOEXCEPT
 		L_INT = 0,
 		L_LONG,
 		L_LONG_LONG,
+		L_SIZE,
+		L_PTRDIFF,
+		L_INTMAX,
+		L_LDOUBLE,
 	}; /* lflag */
 	enum {
 		WINT = CHAR_BIT * sizeof(wint_t),
@@ -1324,19 +1337,27 @@ jstr_vsprintf_maxlen(va_list ap, const char *fmt) JSTR_NOEXCEPT
 cont_switch:
 			switch (*++fmt) {
 			case 's':
-				arg = va_arg(ap, const char *);
-				arg_len += jstr_likely(arg != NULL) ? strlen(arg) : sizeof("(null)") - 1;
-				break;
-			case 'c':
 				if (jstr_likely(lflag == L_INT)) {
-					++arg_len;
+					arg = va_arg(ap, const char *);
+					arg_len += jstr_likely(arg != NULL) ? strlen(arg) : sizeof("(null)") - 1;
 				} else if (lflag == L_LONG) {
-					arg_len += INT;
-					lflag = L_INT;
+					const wchar_t *warg = va_arg(ap, const wchar_t *);
+					arg_len += jstr_likely(warg != NULL) ? wcslen(warg) * MB_LEN_MAX : sizeof("(null)") - 1;
 				} else {
 					goto einval;
 				}
-				goto get_arg;
+				break;
+			case 'c':
+				if (jstr_likely(lflag == L_INT)) {
+					va_arg(ap, int);
+					++arg_len;
+				} else if (lflag == L_LONG) {
+					va_arg(ap, wint_t);
+					arg_len += INT;
+				} else {
+					goto einval;
+				}
+				break;
 				/* int */
 			case 'u':
 			case 'd':
@@ -1347,17 +1368,20 @@ cont_switch:
 				base = B_OCT;
 				goto check_integer;
 check_integer:
-				if (lflag == L_INT) {
+				if (lflag == L_INT)
 					JSTR_INTERNAL_GETMAXDIGITS(INT);
-				} else {
-					if (lflag == L_LONG)
-						JSTR_INTERNAL_GETMAXDIGITS(LONG);
-					else if (lflag == L_LONG_LONG)
-						JSTR_INTERNAL_GETMAXDIGITS(LONG_LONG);
-					else
-						goto einval;
-					lflag = L_INT;
-				}
+				else if (lflag == L_LONG)
+					JSTR_INTERNAL_GETMAXDIGITS(LONG);
+				else if (lflag == L_LONG_LONG)
+					JSTR_INTERNAL_GETMAXDIGITS(LONG_LONG);
+				else if (lflag == L_SIZE)
+					JSTR_INTERNAL_GETMAXDIGITS(SIZE);
+				else if (lflag == L_PTRDIFF)
+					JSTR_INTERNAL_GETMAXDIGITS(UINTPTR);
+				else if (lflag == L_INTMAX)
+					JSTR_INTERNAL_GETMAXDIGITS(LONG_LONG);
+				else
+					goto einval;
 				goto get_arg;
 				/* ptr */
 			case 'p':
@@ -1367,6 +1391,7 @@ check_integer:
 				break;
 				/* chars written */
 			case 'n':
+				va_arg(ap, void *);
 				arg_len += INT;
 				break;
 				/* double */
@@ -1378,15 +1403,16 @@ check_integer:
 			case 'F':
 			case 'g':
 			case 'G':
-				if (lflag == L_INT) {
+				if (lflag == L_INT || lflag == L_LONG) {
+					va_arg(ap, double);
 					arg_len += (is_thousep) ? DOUBLE * 2 : DOUBLE;
-				} else if (lflag == L_LONG) {
+				} else if (lflag == L_LDOUBLE) {
+					va_arg(ap, long double);
 					arg_len += (is_thousep) ? DOUBLE_LONG * 2 : DOUBLE_LONG;
-					lflag = L_INT;
 				} else {
 					goto einval;
 				}
-				goto get_arg;
+				break;
 			case '%': arg_len += 2; break;
 			case 'm':
 				if (errno_len == 0)
@@ -1414,10 +1440,11 @@ check_integer:
 			case '.': goto cont_switch;
 			/* length modifier */
 			case 'l': ++lflag; goto cont_switch;
-			case 't': lflag = UINTPTR; goto cont_switch;
-			case 'z': lflag = SIZE; goto cont_switch;
-			case 'h':
-			case 'j': goto cont_switch;
+			case 't': lflag = L_PTRDIFF; goto cont_switch;
+			case 'z': lflag = L_SIZE; goto cont_switch;
+			case 'j': lflag = L_INTMAX; goto cont_switch;
+			case 'L': lflag = L_LDOUBLE; goto cont_switch;
+			case 'h': goto cont_switch;
 			/* A field width (or precision) contributes at least
 			 * its own digits to the output length, whether or not
 			 * a padding flag was seen. */
@@ -1449,7 +1476,14 @@ einval:
 				errno = EINVAL;
 				JSTR_RETURN_ERR(-1);
 get_arg:
-				va_arg(ap, void *);
+				switch (lflag) {
+				case L_LONG: va_arg(ap, long); break;
+				case L_LONG_LONG: va_arg(ap, long long); break;
+				case L_SIZE: va_arg(ap, size_t); break;
+				case L_PTRDIFF: va_arg(ap, ptrdiff_t); break;
+				case L_INTMAX: va_arg(ap, intmax_t); break;
+				default: va_arg(ap, int); break;
+				}
 				break;
 			}
 			lflag = L_INT;

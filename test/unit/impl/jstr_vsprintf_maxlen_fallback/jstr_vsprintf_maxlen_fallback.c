@@ -3,8 +3,11 @@
 
 #include <assert.h>
 #include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 #include "jstr.h"
 
@@ -41,6 +44,14 @@ main(void)
 	unsigned int oct = 0777u;
 	char ch = 'A';
 	int anchor = 0;
+	long lanchor = 0;
+	long lvalue = -123456789L;
+	unsigned long ulvalue = 123456789UL;
+	long long llvalue = -1234567890123LL;
+	size_t zvalue = 42;
+	ptrdiff_t tvalue = -42;
+	intmax_t jvalue = -42;
+	wchar_t wstr[] = L"hello";
 
 	check_estimate_at_least_vsnprintf("%s", str);
 	check_estimate_at_least_vsnprintf("pre-%s-post", str);
@@ -61,6 +72,25 @@ main(void)
 	/* A negative '*' width means left-justified in |width| columns. */
 	check_estimate_at_least_vsnprintf("%*d", -100, value);
 	check_estimate_at_least_vsnprintf("%.*f", 100, 1.0);
+	/* Valid conversions the fallback must accept. */
+	check_estimate_at_least_vsnprintf("%ld", lvalue);
+	check_estimate_at_least_vsnprintf("%lu", ulvalue);
+	check_estimate_at_least_vsnprintf("%lld", llvalue);
+	check_estimate_at_least_vsnprintf("%zu", zvalue);
+	check_estimate_at_least_vsnprintf("%zd", zvalue);
+	check_estimate_at_least_vsnprintf("%td", tvalue);
+	check_estimate_at_least_vsnprintf("%jd", jvalue);
+	check_estimate_at_least_vsnprintf("%lc", (wint_t)L'A');
+	check_estimate_at_least_vsnprintf("%ls", wstr);
+	check_estimate_at_least_vsnprintf("%hhd %hd", value, value);
+	/* Each conversion must consume exactly one argument of its own type,
+	 * so a later conversion still reads the right value. */
+	check_estimate_at_least_vsnprintf("%d %s", value, str);
+	check_estimate_at_least_vsnprintf("%f %s", 1.5, str);
+	check_estimate_at_least_vsnprintf("%Lf %s", (long double)1.5, str);
+	check_estimate_at_least_vsnprintf("%n %s", &anchor, str);
+	check_estimate_at_least_vsnprintf("%ln %s", &lanchor, str);
+	check_estimate_at_least_vsnprintf("%s %f %d", str, 1.5, value);
 
 	return 0;
 }

@@ -27,6 +27,11 @@ main(void)
 	assert(jstr_append_len(&s, &sz, &cap, "x", 0) == JSTR_RET_SUCC);
 	assert(sz == 5);
 
+	/* zero length with a NULL source: no copy may happen */
+	assert(jstr_append_len(&s, &sz, &cap, NULL, 0) == JSTR_RET_SUCC);
+	assert(sz == 5);
+	assert(memcmp(s, "abcde", 6) == 0);
+
 	jstr_free(&s, &sz, &cap);
 	return EXIT_SUCCESS;
 }
