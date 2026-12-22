@@ -227,6 +227,50 @@ test_ftw_len_direct(void)
 	fixture_free(&f);
 }
 
+static int
+cb_entry_state(const struct JSTR_IO_FTW *ftw, const void *args)
+{
+	int *calls = (int *)args;
+	const char *const slash = strrchr(ftw->dirpath, '/');
+	struct stat st;
+	assert(slash != NULL);
+	assert(strcmp(slash + 1, ftw->ep->d_name) == 0);
+	assert(stat(ftw->dirpath, &st) == 0);
+	assert(st.st_ino == ftw->st->st_ino);
+	++*calls;
+	return JSTR_IO_FTW_RET_CONTINUE;
+}
+
+static int
+match_accept(const char *fname, jstr_io_path_size_ty fname_len, const void *args)
+{
+	(void)fname;
+	(void)fname_len;
+	(void)args;
+	return 0;
+}
+
+/* A func_match without MATCHPATH must still leave dirpath and st describing
+ * the entry the callback is invoked for. */
+static void
+test_walk_match_entry_state(void)
+{
+	struct fixture f;
+	fixture_make(&f);
+	int calls = 0;
+	struct jstr_internal_io_ftw_data a;
+	init_data(&a, &f, cb_entry_state, &calls, JSTR_IO_FTW_REG | JSTR_IO_FTW_DIR);
+	a.func_match = match_accept;
+	jstr_internal_io_ftw_state_ty st = JSTR_INTERNAL_IO_FTW_FINISH;
+	int dirfd = open_rootdir(&a);
+	int ret = jstr_internal_io_ftw_walk(&a, a.ftw.dirpath_len, dirfd, &st);
+	release_dirfd(dirfd);
+	assert(ret == JSTR_RET_SUCC);
+	assert(st == JSTR_INTERNAL_IO_FTW_FINISH);
+	assert(calls >= 3);
+	fixture_free(&f);
+}
+
 int
 main(void)
 {
@@ -234,5 +278,6 @@ main(void)
 	test_walk_finish();
 	test_walk_error();
 	test_ftw_len_direct();
+	test_walk_match_entry_state();
 	return 0;
 }

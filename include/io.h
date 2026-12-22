@@ -936,11 +936,16 @@ jstr_io_readsystem(char *R *R s, size_t *R sz, size_t *R cap, const char *R cmd)
 					JSTR_RETURN_ERR(JSTR_RET_ERR);
 				}
 			}
-			if (*sz == *cap)
+			if (*sz == *cap) {
+				if (jstr_unlikely(*cap > SIZE_MAX / JSTR_GROWTH)) {
+					pclose(fp);
+					JSTR_RETURN_ERR(JSTR_RET_ERR);
+				}
 				if (jstr_chk(jstr_reserveexactalways(s, sz, cap, (size_t)(*cap * JSTR_GROWTH)))) {
 					pclose(fp);
 					JSTR_RETURN_ERR(JSTR_RET_ERR);
 				}
+			}
 		}
 	}
 	*(*s + *sz) = '\0';
@@ -1517,8 +1522,7 @@ jstr_internal_io_ftw_walk(struct jstr_internal_io_ftw_data *a, jstr_io_path_size
 						step = STEP_ENTRY;
 						break;
 					}
-					if (USE_ATFILE)
-						a->ftw.dirpath_len = jstr_internal_io_ftw_fill_path(path, dirpath_len, ep, name_len);
+					a->ftw.dirpath_len = jstr_internal_io_ftw_fill_path(path, dirpath_len, ep, name_len);
 				}
 			} else {
 				a->ftw.dirpath_len = jstr_internal_io_ftw_fill_path(path, dirpath_len, ep, name_len);
