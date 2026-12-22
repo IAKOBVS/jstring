@@ -1490,6 +1490,8 @@ jstr_internal_io_ftw_walk(struct jstr_internal_io_ftw_data *a, jstr_io_path_size
 				if (stat_res > 0) {
 					if (FLAG(JSTR_IO_FTW_DIR | JSTR_IO_FTW_REG))
 						continue;
+					a->ftw.dirpath_len = jstr_internal_io_ftw_fill_path(path, dirpath_len, ep, name_len);
+					*st = (struct stat){0};
 					step = STEP_FUNC;
 					break;
 				}
@@ -1526,9 +1528,20 @@ jstr_internal_io_ftw_walk(struct jstr_internal_io_ftw_data *a, jstr_io_path_size
 				if (!need_stat) {
 					/* Without a stat only st_mode is guaranteed. */
 					jstr_internal_io_ftw_stat_mode(st, ep);
-				} else if (jstr_internal_io_ftw_stat_entry(dirfd, ep, path, st) < 0) {
-					step = STEP_ERROR;
-					break;
+				} else {
+					const int stat_res = jstr_internal_io_ftw_stat_entry(dirfd, ep, path, st);
+					if (stat_res < 0) {
+						step = STEP_ERROR;
+						break;
+					}
+					if (stat_res > 0) {
+						if (FLAG(JSTR_IO_FTW_DIR | JSTR_IO_FTW_REG)) {
+							step = STEP_ENTRY;
+							break;
+						}
+						*st = (struct stat){0};
+						jstr_internal_io_ftw_stat_mode(st, ep);
+					}
 				}
 			}
 			step = STEP_FUNC;
@@ -1559,8 +1572,8 @@ jstr_internal_io_ftw_walk(struct jstr_internal_io_ftw_data *a, jstr_io_path_size
 					break;
 				}
 				if (stat_res > 0) {
-					step = STEP_FUNC;
-					break;
+					*st = (struct stat){0};
+					jstr_internal_io_ftw_stat_mode(st, ep);
 				}
 			}
 			/* Don't call FUNC on a directory if we don't need to. */
