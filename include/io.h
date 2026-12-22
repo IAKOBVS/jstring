@@ -255,31 +255,38 @@ jstr_io_writefilefd_len(const char *s, size_t sz, int fd) JSTR_NOEXCEPT
 	if (jstr_unlikely(sz == 0))
 		return JSTR_RET_SUCC;
 #		if JSTR_HAVE_WRITEV
-	struct iovec iov[] = {
-		{ .iov_base = (void *)s,    .iov_len = sz                          },
-		{ .iov_base = (void *)"\n", .iov_len = (s[sz - 1] != '\n') ? 1 : 0 }
-	};
-	const struct iovec *iop = iov;
-	int iol = JSTR_ARRAY_COUNT(iov);
+	const int append_nl = (s[sz - 1] != '\n');
+	const size_t total = sz + (size_t)append_nl;
+	size_t written = 0;
 	ssize_t write_sz;
-	size_t left = iov[0].iov_len + iov[1].iov_len;
-	/* Handle partial writev */
-	for (;;) {
-		write_sz = writev(fd, iop, iol);
-		/* Error */
-		if (jstr_unlikely(write_sz < 0))
-			JSTR_RETURN_ERR(JSTR_RET_ERR);
-		left -= (size_t)write_sz;
-		/* Update iov */
-		if (jstr_likely(left == 0)) {
-			break;
-		} else if (left > 1) {
-			iov[0].iov_base = (unsigned char *)iov[0].iov_base + write_sz;
-			iov[0].iov_len -= (size_t)write_sz;
-		} else { /* left == 1 */
-			++iop;
-			--iol;
+	/* Handle partial writev: rebuild the iovecs from the number of bytes
+	 * already written, so an empty trailing iovec is never revisited. */
+	while (written < total) {
+		struct iovec iov[2];
+		int iol = 1;
+		if (written < sz) {
+			iov[0].iov_base = (void *)(s + written);
+			iov[0].iov_len = sz - written;
+			if (append_nl) {
+				iov[1].iov_base = (void *)"\n";
+				iov[1].iov_len = 1;
+				iol = 2;
+			}
+		} else {
+			iov[0].iov_base = (void *)"\n";
+			iov[0].iov_len = 1;
 		}
+		write_sz = writev(fd, iov, iol);
+		/* Error */
+		if (jstr_unlikely(write_sz < 0)) {
+			if (errno == EINTR)
+				continue;
+			JSTR_RETURN_ERR(JSTR_RET_ERR);
+		}
+		/* No progress would loop forever. */
+		if (jstr_unlikely(write_sz == 0))
+			JSTR_RETURN_ERR(JSTR_RET_ERR);
+		written += (size_t)write_sz;
 	}
 	return JSTR_RET_SUCC;
 #		else
@@ -287,18 +294,31 @@ jstr_io_writefilefd_len(const char *s, size_t sz, int fd) JSTR_NOEXCEPT
 	size_t left = sz;
 	const char *src = s;
 	/* Handle partial write */
-	for (; left; left -= (size_t)write_sz, src += write_sz) {
+	while (left) {
 		write_sz = write(fd, src, left);
 		/* Error */
-		if (jstr_unlikely(write_sz < 0))
+		if (jstr_unlikely(write_sz < 0)) {
+			if (errno == EINTR)
+				continue;
 			JSTR_RETURN_ERR(JSTR_RET_ERR);
+		}
+		/* No progress would loop forever. */
+		if (jstr_unlikely(write_sz == 0))
+			JSTR_RETURN_ERR(JSTR_RET_ERR);
+		left -= (size_t)write_sz;
+		src += write_sz;
 	}
 	if (s[sz - 1] != '\n')
-		do {
+		for (;;) {
 			write_sz = write(fd, "\n", 1);
-			if (jstr_unlikely(write_sz < 0))
+			if (jstr_unlikely(write_sz < 0)) {
+				if (errno == EINTR)
+					continue;
 				JSTR_RETURN_ERR(JSTR_RET_ERR);
-		} while (write_sz != 1);
+			}
+			if (write_sz == 1)
+				break;
+		}
 	return JSTR_RET_SUCC;
 #		endif
 }
