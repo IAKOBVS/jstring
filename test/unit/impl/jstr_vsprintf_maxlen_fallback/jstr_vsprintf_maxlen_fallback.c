@@ -52,6 +52,15 @@ main(void)
 	check_estimate_at_least_vsnprintf("%p", (void *)&anchor);
 	check_estimate_at_least_vsnprintf("%%");
 	check_estimate_at_least_vsnprintf("100%%");
+	/* A plain field width must be counted even without a padding flag. */
+	check_estimate_at_least_vsnprintf("%100d", value);
+	check_estimate_at_least_vsnprintf("%100s", str);
+	check_estimate_at_least_vsnprintf("%-100d", value);
+	check_estimate_at_least_vsnprintf("%0100x", hex);
+	check_estimate_at_least_vsnprintf("%100.5f", 1.0);
+	/* A negative '*' width means left-justified in |width| columns. */
+	check_estimate_at_least_vsnprintf("%*d", -100, value);
+	check_estimate_at_least_vsnprintf("%.*f", 100, 1.0);
 
 	return 0;
 }

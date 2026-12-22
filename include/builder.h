@@ -1317,9 +1317,7 @@ jstr_vsprintf_maxlen(va_list ap, const char *fmt) JSTR_NOEXCEPT
 	size_t arg_len = 0;
 	unsigned int errno_len = 0;
 	int lflag = L_INT;
-	int is_pad = 0;
 	int is_thousep = 0;
-	unsigned int pad_len;
 	base_ty base;
 	for (;; ++fmt) {
 		if (*fmt == '%') {
@@ -1397,28 +1395,32 @@ check_integer:
 					arg_len += errno_len;
 				break;
 			/* padding */
-			case '*':
-				/* Get length of padding from argument. */
-				arg_len += (size_t)va_arg(ap, int);
+			case '*': {
+				/* Width from the argument list; a negative
+				 * width means left-justified in |width|
+				 * columns, so count its magnitude. */
+				const int w = va_arg(ap, int);
+				arg_len += (w < 0) ? (size_t)(-(long long)w) : (size_t)w;
 				goto cont_switch;
-			case '-': is_pad = 1; pad_len = 1;
+			}
 			/* flags */
+			case '-':
 			case '+':
 			case '#':
 			case '0':
 			case ' ': goto cont_switch;
 			case '\'': is_thousep = 1; goto cont_switch;
 			/* precision */
-			case '.':
-				is_pad = 1;
-				pad_len = 1;
-				goto cont_switch;
+			case '.': goto cont_switch;
 			/* length modifier */
 			case 'l': ++lflag; goto cont_switch;
 			case 't': lflag = UINTPTR; goto cont_switch;
 			case 'z': lflag = SIZE; goto cont_switch;
 			case 'h':
 			case 'j': goto cont_switch;
+			/* A field width (or precision) contributes at least
+			 * its own digits to the output length, whether or not
+			 * a padding flag was seen. */
 			case '1':
 			case '2':
 			case '3':
@@ -1427,25 +1429,20 @@ check_integer:
 			case '6':
 			case '7':
 			case '8':
-			case '9':
-				if (is_pad) {
-					const unsigned char *p = (const unsigned char *)fmt;
-					if (!jstr_isdigit(*p)) {
-						pad_len = 0;
-						goto cont_switch;
-					}
-					pad_len = *p++ - '0';
-					for (; jstr_isdigit(*p); ++p)
-						pad_len = (pad_len * 10)
-						          + (*p - '0');
-					fmt = (char *)p - 1;
-					if (jstr_unlikely(pad_len > INT_MAX)) {
+			case '9': {
+				const unsigned char *p = (const unsigned char *)fmt;
+				size_t width = 0;
+				for (; jstr_isdigit(*p); ++p) {
+					width = width * 10 + (size_t)(*p - '0');
+					if (jstr_unlikely(width > (size_t)INT_MAX)) {
 						errno = EOVERFLOW;
 						JSTR_RETURN_ERR(-1);
 					}
-					arg_len += pad_len;
 				}
+				fmt = (char *)p - 1;
+				arg_len += width;
 				goto cont_switch;
+			}
 			/* case '\0': */
 			default:
 einval:
@@ -1456,7 +1453,6 @@ get_arg:
 				break;
 			}
 			lflag = L_INT;
-			is_pad = 0;
 			is_thousep = 0;
 		} else {
 			++arg_len;
