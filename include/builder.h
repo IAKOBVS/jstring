@@ -383,7 +383,7 @@ jstr_ret_ty
 jstr_shrink_to_fit(char *R *R s, size_t *R sz, size_t *R cap) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
-	return jstr_reserveexactalways(s, sz, cap, *sz + 1);
+	return jstr_reserveexactalways(s, sz, cap, JSTR_SIZE_ADD_SAT(*sz, 1));
 }
 #	else
 ;
@@ -477,7 +477,7 @@ jstr_internal_cat(char *R *R s, size_t *R sz, size_t *R cap, va_list ap, size_t 
 #	ifdef JSTR_IMPLEMENTATION
 {
 	char *p;
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + arg_len + 1)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, arg_len), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	p = *s + *sz;
 	*sz += arg_len;
@@ -551,7 +551,7 @@ jstr_cat(char *R *R s, size_t *R sz, size_t *R cap, const jstr_cat_arg_ty *args,
 		total += args[i].size;
 	if (jstr_unlikely(total == 0))
 		return JSTR_RET_SUCC;
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + total + 1)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, total), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	char *p = *s + *sz;
 	*sz += total;
@@ -699,7 +699,7 @@ jstr_append_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R src, si
 #	ifdef JSTR_IMPLEMENTATION
 {
 	const size_t old_sz = *sz;
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + src_len + 1)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, src_len), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*sz = JSTR_DIFF(jstr_append_len_unsafe_p(*s, *sz, src, src_len), *s);
 	JSTR_ASSERT_DEBUG(*sz == old_sz + src_len, "append_len: size not advanced by src_len.");
@@ -876,7 +876,7 @@ jstr_pushbackn(char *R *R s, size_t *R sz, size_t *R cap, int c, size_t n) JSTR_
 #	ifdef JSTR_IMPLEMENTATION
 {
 	const size_t old_sz = *sz;
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + n + 1)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, n), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*sz = JSTR_DIFF(jstr_pushbackn_len_unsafe_p(*s, *sz, c, n), *s);
 	JSTR_ASSERT_DEBUG(*sz == old_sz + n, "pushbackn: size not advanced by n.");
@@ -932,7 +932,7 @@ jstr_pushfrontn(char *R *R s, size_t *R sz, size_t *R cap, int c, size_t n) JSTR
 #	ifdef JSTR_IMPLEMENTATION
 {
 	const size_t old_sz = *sz;
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + n + 1)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, n), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*sz = JSTR_DIFF(jstr_pushfrontn_len_unsafe_p(*s, *sz, c, n), *s);
 	JSTR_ASSERT_DEBUG(*sz == old_sz + n, "pushfrontn: size not advanced by n.");
@@ -993,7 +993,7 @@ jstr_ret_ty
 jstr_prepend_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R src, size_t src_len) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + src_len + 1)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, src_len), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*sz = JSTR_DIFF(jstr_prepend_len_unsafe_p(*s, *sz, src, src_len), *s);
 	return JSTR_RET_SUCC;
@@ -1045,7 +1045,7 @@ jstr_ret_ty
 jstr_assign_len(char *R *R s, size_t *R sz, size_t *R cap, const char *R src, size_t src_len) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + src_len + 1)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(JSTR_SIZE_ADD_SAT(*sz, src_len), 1))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	jstr_strcpy_len(*s, src, src_len);
 	*sz = src_len;
@@ -1100,7 +1100,7 @@ jstr_ret_ty
 jstr_pushback(char *R *R s, size_t *R sz, size_t *R cap, char c) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + 1 + 1)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(*sz, 2))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*sz = JSTR_DIFF(jstr_pushback_unsafe_p(*s, *sz, c), *s);
 	return JSTR_RET_SUCC;
@@ -1152,7 +1152,7 @@ jstr_ret_ty
 jstr_pushfront(char *R *R s, size_t *R sz, size_t *R cap, char c) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + 1 + 1)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(*sz, 2))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	*sz = JSTR_DIFF(jstr_pushfront_unsafe_p(*s, *sz, c), *s);
 	return JSTR_RET_SUCC;
@@ -1580,7 +1580,7 @@ jstr_asprintf_append(char *R *R s, size_t *R sz, size_t *R cap, const char *R fm
 	va_end(ap);
 	if (jstr_unlikely(ret < 0))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
-	if (jstr_chk(jstr_reserve(s, sz, cap, *sz + (size_t)ret)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(*sz, (size_t)ret))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	va_start(ap, fmt);
 	ret = vsprintf(*s + *sz, fmt, ap);
@@ -1618,7 +1618,7 @@ jstr_asprintf_append_j(jstr_ty *R j, const char *R fmt, ...) JSTR_NOEXCEPT
 	va_end(ap);
 	if (jstr_unlikely(ret < 0))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
-	if (jstr_chk(jstr_reserve(&j->data, &j->size, &j->capacity, j->size + (size_t)ret)))
+	if (jstr_chk(jstr_reserve(&j->data, &j->size, &j->capacity, JSTR_SIZE_ADD_SAT(j->size, (size_t)ret))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	va_start(ap, fmt);
 	ret = vsprintf(j->data + j->size, fmt, ap);
@@ -1660,7 +1660,7 @@ jstr_asprintf_from(char *R *R s, size_t *R sz, size_t *R cap, size_t start_idx, 
 	va_end(ap);
 	if (jstr_unlikely(ret < 0))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
-	if (jstr_chk(jstr_reserve(s, sz, cap, start_idx + (size_t)ret)))
+	if (jstr_chk(jstr_reserve(s, sz, cap, JSTR_SIZE_ADD_SAT(start_idx, (size_t)ret))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	va_start(ap, fmt);
 	ret = vsprintf(*s + start_idx, fmt, ap);
@@ -1700,7 +1700,7 @@ jstr_asprintf_from_j(jstr_ty *R j, size_t start_idx, const char *R fmt, ...) JST
 	va_end(ap);
 	if (jstr_unlikely(ret < 0))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
-	if (jstr_chk(jstr_reserve(&j->data, &j->size, &j->capacity, start_idx + (size_t)ret)))
+	if (jstr_chk(jstr_reserve(&j->data, &j->size, &j->capacity, JSTR_SIZE_ADD_SAT(start_idx, (size_t)ret))))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	va_start(ap, fmt);
 	ret = vsprintf(j->data + start_idx, fmt, ap);

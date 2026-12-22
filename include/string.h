@@ -526,12 +526,13 @@ char *
 jstr_strstrnul(const char *hs, const char *ne) JSTR_NOEXCEPT
 #ifdef JSTR_IMPLEMENTATION
 {
-	if (*ne && ne[1]) {
+	if (!*ne)
+		return (char *)hs;
+	if (ne[1]) {
 		const char *p = strstr(hs, ne);
 		return (char *)(p ? p : hs + strlen(hs));
-	} else {
-		return jstr_strchrnul(hs, *ne);
 	}
+	return jstr_strchrnul(hs, *ne);
 }
 #else
 ;

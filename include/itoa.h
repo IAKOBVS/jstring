@@ -214,7 +214,8 @@ JSTR_INTERNAL_ULLTOA(int, itoa, )
  * @brief Render an unsigned long long with thousand separators.
  *
  * Like jstr_ulltoa_p() but inserts @p separator between groups of three
- * digits (base 10). Values <= 999 take the fast path with no separators.
+ * digits. Separators only apply to base 10; other bases render exactly like
+ * jstr_ulltoa_p(). Values <= 999 take the fast path with no separators.
  *
  * @param number    Value to render.
  * @param buf       Destination buffer; must be non-NULL and writable.
@@ -230,23 +231,16 @@ char *
 jstr_ulltoa_thousep_p(unsigned long long number, char *R buf, unsigned int base, char separator) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
-#		define CONV(base)                                        \
-			c = (int)jstr_internal_itoa_digit(number % base); \
-			loop = number /= base;                            \
-			break
+	if (base != 10)
+		return jstr_ulltoa_p(number, buf, base);
 	if (number <= 999)
 		return jstr_ulltoa_p(number, buf, base);
 	char *start = buf;
 	int n = 0;
 	int c;
 	for (unsigned long long loop;;) {
-		switch (base) {
-		case 10: CONV(10);
-		case 16: CONV(16);
-		case 2: CONV(2);
-		case 8: CONV(8);
-		default: CONV(base);
-		}
+		c = (int)jstr_internal_itoa_digit(number % 10);
+		loop = number /= 10;
 		if (++n != 3) {
 			*buf++ = c;
 			if (loop == 0)
@@ -267,7 +261,6 @@ jstr_ulltoa_thousep_p(unsigned long long number, char *R buf, unsigned int base,
 		*buf-- = c;
 	}
 	return (char *)end;
-#		undef CONV
 }
 #	else
 ;

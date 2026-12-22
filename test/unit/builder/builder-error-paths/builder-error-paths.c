@@ -73,6 +73,26 @@ main(void)
 	assert(jstr_assignnchr(&s, &sz, &cap, 'x', SIZE_MAX / 2) == JSTR_RET_ERR);
 	assert(s == NULL && sz == 0 && cap == 0);
 
+	/* reserve() argument overflow: *sz + len + 1 must not wrap. */
+	assert(jstr_append_len(&s, &sz, &cap, "x", SIZE_MAX) == JSTR_RET_ERR);
+	assert(call_internal_cat(&s, &sz, &cap, SIZE_MAX, "x", NULL) == JSTR_RET_ERR);
+	assert(jstr_pushbackn(&s, &sz, &cap, 'x', SIZE_MAX) == JSTR_RET_ERR);
+	assert(jstr_pushfrontn(&s, &sz, &cap, 'x', SIZE_MAX) == JSTR_RET_ERR);
+	assert(jstr_prepend_len(&s, &sz, &cap, "x", SIZE_MAX) == JSTR_RET_ERR);
+	assert(jstr_assign_len(&s, &sz, &cap, "x", SIZE_MAX) == JSTR_RET_ERR);
+	assert(jstr_assignnchr(&s, &sz, &cap, 'x', SIZE_MAX) == JSTR_RET_ERR);
+	{
+		const jstr_cat_arg_ty args[] = {{"x", SIZE_MAX}};
+		assert(jstr_cat(&s, &sz, &cap, args, 1) == JSTR_RET_ERR);
+	}
+	assert(s == NULL && sz == 0 && cap == 0);
+
+	/* reserve() argument overflow for the single-byte appenders. */
+	sz = SIZE_MAX;
+	assert(jstr_pushback(&s, &sz, &cap, 'x') == JSTR_RET_ERR);
+	assert(jstr_pushfront(&s, &sz, &cap, 'x') == JSTR_RET_ERR);
+	sz = 0;
+
 	/* reserve() failure for the single-byte appenders. */
 	sz = SIZE_MAX / 2;
 	assert(jstr_pushback(&s, &sz, &cap, 'x') == JSTR_RET_ERR);

@@ -154,6 +154,7 @@ JSTR_INTERNAL_END_DECLS
 #	define JSTR_MID3(x, y, z)    (((x) > (y)) ? (((y) > (z)) ? (y) : (((x) > (z)) ? (z) : (x))) : (((x) > (z)) ? (x) : (((y) > (z)) ? (z) : (y))))
 #	define JSTR_SIZE_ADD_OVERFLOWS(a, b) (((b) > SIZE_MAX - (a)) ? 1 : 0)
 #	define JSTR_SIZE_MUL_OVERFLOWS(a, b) (((a) != 0 && (b) > SIZE_MAX / (a)) ? 1 : 0)
+#	define JSTR_SIZE_ADD_SAT(a, b)       (JSTR_SIZE_ADD_OVERFLOWS(a, b) ? SIZE_MAX : (a) + (b))
 
 #	define JSTR_IO_KB ((size_t)1000)
 #	define JSTR_IO_MB (JSTR_IO_KB * JSTR_IO_KB)

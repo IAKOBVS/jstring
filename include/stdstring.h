@@ -110,15 +110,11 @@ int
 jstr_strcasecmp_len(const char *s1, const char *s2, size_t n) JSTR_NOEXCEPT
 #ifdef JSTR_IMPLEMENTATION
 {
-#	if JSTR_HAVE_STRNCASECMP && !JSTR_TEST
-	return strncasecmp(s1, s2, n);
-#	else
 	int ret = 0;
 	const unsigned char *p1 = (const unsigned char *)s1;
 	const unsigned char *p2 = (const unsigned char *)s2;
 	while (n-- && !(ret = jstr_tolower(*p1++) - jstr_tolower(*p2++))) {}
 	return ret;
-#	endif
 }
 #else
 ;
@@ -155,19 +151,14 @@ jstr_memcasecmpeq(const char *s1, const char *s2, size_t n) JSTR_NOEXCEPT
  * @param s2 Second string; must be non-null when @p n > 0.
  * @param n  Number of bytes to compare.
  * @return 0 if all compared bytes match (or @p n is 0); non-zero otherwise.
- * @note May stop at an embedded NUL when libc strncasecmp is available;
- *       otherwise all @p n bytes are inspected.
+ * @note Compares all @p n bytes; embedded NULs do not stop the comparison.
  */
 JSTR_FUNC_PURE
 int
 jstr_strcasecmpeq_len(const char *s1, const char *s2, size_t n) JSTR_NOEXCEPT
 #ifdef JSTR_IMPLEMENTATION
 {
-#	if JSTR_HAVE_STRNCASECMP && !JSTR_TEST
-	return strncasecmp(s1, s2, n);
-#	else
 	return jstr_memcasecmpeq(s1, s2, n);
-#	endif
 }
 #else
 ;
@@ -924,7 +915,7 @@ char *
 jstr_strdup_len(const char *R s, size_t n) JSTR_NOEXCEPT
 #ifdef JSTR_IMPLEMENTATION
 {
-	char *p = (char *)malloc(n + 1);
+	char *p = (char *)malloc(JSTR_SIZE_ADD_SAT(n, 1));
 	if (jstr_likely(p != NULL)) {
 		jstr_stpcpy_len(p, s, n);
 		return p;

@@ -15,6 +15,8 @@ main(void)
 		assert(p == hs + 11);
 		p = jstr_strstrnul(hs, "h");
 		assert(p == hs);
+		p = jstr_strstrnul(hs, "");
+		assert(p == hs);
 		p = jstr_strstrnul(hs, "d");
 		assert(!strcmp(p, "d"));
 	}
