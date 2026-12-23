@@ -229,7 +229,7 @@ typedef struct jstr_re_ty {
  *
  * @pre it and matched_at_end are non-NULL and it was initialized by
  *      jstr_internal_inplace_init.
- * @param it In-place iterator whose src_e/end/prev_zero fields are read.
+ * @param it In-place iterator whose src_e/end/base/prev_end fields are read.
  * @param matched_at_end Non-NULL output receiving the at-end flag.
  * @return int Non-zero to break the scan loop; zero to continue.
  * @post *matched_at_end is set to (it->src_e == it->end); no other object
@@ -250,12 +250,13 @@ typedef struct jstr_re_ty {
  *
  * @details Computes (it->src_e == it->end), stores that flag in
  *   *matched_at_end, and returns a break signal when the scan reached the end
- *   without a zero-length match or the source end moved past the window end.
+ *   after a previous match already ended there, or the source cursor moved
+ *   past the window end.
  *
  * @pre it and matched_at_end are non-NULL and it was initialized by
  *   jstr_internal_inplace_init.
- * @param it In-place iterator whose src_e, end, and prev_zero fields are
- *   read.
+ * @param it In-place iterator whose src_e, end, base, and prev_end fields
+ *   are read.
  * @param matched_at_end Non-NULL output receiving the at-end flag.
  * @return Non-zero to break the scan loop; zero to continue.
  * @post *matched_at_end holds (it->src_e == it->end); no other object is
@@ -267,15 +268,15 @@ typedef struct jstr_re_ty {
  *   it and matched_at_end. No allocation, regex calls, or stderr output, so
  *   it introduces no async-signal-safety restriction of its own.
  * @anchor spec_jstr_internal_re_inplace_scan_guard
- * @note A zero-length match at the end keeps prev_zero set and does not break
- *   the scan.
+ * @note prev_end records where the previous match ended, so a zero-length
+ *   match at the end does not repeat the previous match there.
  */
 static JSTR_ATTR_INLINE int
 jstr_internal_re_inplace_scan_guard(const jstr_internal_inplace_it_ty *it, int *matched_at_end)
 {
 	const int mae = (it->src_e == it->end);
 	*matched_at_end = mae;
-	return mae ? !it->prev_zero : (it->src_e > it->end); /* 1 => break */
+	return mae ? it->prev_end == JSTR_DIFF(it->end, it->base) : (it->src_e > it->end); /* 1 => break */
 }
 
 /**
@@ -734,19 +735,32 @@ jstr_re_exec_len(const jstr_re_ty *R preg, const char *R s, size_t sz, size_t nm
 
 #	ifdef JSTR_IMPLEMENTATION
 /* Advance the in-place scan to the next regex match: applies the scan guard,
- * derives the per-position eflags, and executes from src_e. Returns a regexec
- * status (JSTR_RE_RET_NOMATCH when the guard ends the scan), and on a match
- * writes matched_at_end and the match length. */
+ * derives the per-position eflags, and executes from src_e. A zero-length
+ * match immediately after a non-empty one is skipped by advancing one byte
+ * (POSIX sed semantics). Returns a regexec status (JSTR_RE_RET_NOMATCH when
+ * the guard ends the scan), and on a match writes matched_at_end and the
+ * match length. */
 static JSTR_ATTR_INLINE int
 jstr_internal_re_inplace_search(const jstr_re_ty *preg, jstr_internal_inplace_it_ty *it, const char *s, int eflags, size_t nmatch, regmatch_t *rm, int *matched_at_end, size_t *find_len)
 {
 	*find_len = 0;
-	if (jstr_internal_re_inplace_scan_guard(it, matched_at_end))
-		return JSTR_RE_RET_NOMATCH;
-	const int ret = (int)jstr_re_exec_len(preg, it->src_e, JSTR_DIFF(it->end, it->src_e), nmatch, rm, jstr_internal_re_inplace_eflags(it, s, preg, eflags));
-	if (ret == JSTR_RE_RET_NOERROR)
-		*find_len = (size_t)(rm[0].rm_eo - rm[0].rm_so);
-	return ret;
+	for (;;) {
+		if (jstr_internal_re_inplace_scan_guard(it, matched_at_end))
+			return JSTR_RE_RET_NOMATCH;
+		const int ret = (int)jstr_re_exec_len(preg, it->src_e, JSTR_DIFF(it->end, it->src_e), nmatch, rm, jstr_internal_re_inplace_eflags(it, s, preg, eflags));
+		if (ret != JSTR_RE_RET_NOERROR)
+			return ret;
+		const size_t len = (size_t)(rm[0].rm_eo - rm[0].rm_so);
+		/* An empty match adjacent to the previous non-empty match is not
+		 * counted; the byte is carried by the next prefix or the tail. */
+		if (len == 0 && rm[0].rm_so == 0 && it->prev_end == JSTR_DIFF(it->src_e, it->base)) {
+			JSTR_ASSERT_DEBUG(it->src_e < it->end, "re search: empty match at end after a non-empty match.");
+			++it->src_e;
+			continue;
+		}
+		*find_len = len;
+		return ret;
+	}
 }
 #	endif
 

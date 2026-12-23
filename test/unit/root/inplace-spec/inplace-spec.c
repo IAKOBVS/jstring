@@ -118,7 +118,8 @@ ref_backrefcpy(char *out, size_t o, const char *tmpl, size_t tmpl_len, const reg
 
 /* Naive index-based regex replace/remove mirroring the iterator's
  * ZERO_ADVANCE policy: after a zero-length match one byte is kept, and a
- * match that starts at the end is consumed once and ends the scan. */
+ * match that starts at the end is consumed once and ends the scan. Like
+ * POSIX sed, an empty match directly after a non-empty match is skipped. */
 static size_t
 ref_re_run(char *out, const char *in, size_t sz, const regex_t *reg, size_t start, size_t n, const char *rplc, size_t rplc_len, size_t nmatch, int backref)
 {
@@ -126,7 +127,7 @@ ref_re_run(char *out, const char *in, size_t sz, const regex_t *reg, size_t star
 	size_t pos = start;
 	size_t o = 0;
 	size_t changed = 0;
-	int prev_zero = 1;
+	size_t prev_end = (size_t)-1;
 
 	if (start > sz || n == 0) {
 		memcpy(out, in, sz + 1);
@@ -135,7 +136,8 @@ ref_re_run(char *out, const char *in, size_t sz, const regex_t *reg, size_t star
 	memcpy(out, in, start);
 	o = start;
 	for (;;) {
-		if (pos == sz && !prev_zero)
+		/* The previous match already ended at the end: stop. */
+		if (pos == sz && prev_end == sz)
 			break;
 		if (pos > sz)
 			break;
@@ -144,6 +146,14 @@ ref_re_run(char *out, const char *in, size_t sz, const regex_t *reg, size_t star
 			break;
 		const size_t ms = pos + (size_t)rm[0].rm_so;
 		const size_t me = pos + (size_t)rm[0].rm_eo;
+		/* An empty match adjacent to the previous non-empty match is
+		 * skipped: keep one byte and search again. */
+		if (ms == me && ms == pos && prev_end == pos) {
+			if (pos == sz)
+				break;
+			out[o++] = in[pos++];
+			continue;
+		}
 		const int mae = (pos == sz);
 		memcpy(out + o, in + pos, ms - pos);
 		o += ms - pos;
@@ -154,7 +164,7 @@ ref_re_run(char *out, const char *in, size_t sz, const regex_t *reg, size_t star
 			o += rplc_len;
 		}
 		++changed;
-		prev_zero = (me == ms);
+		prev_end = me;
 		if (ms == me && me < sz) {
 			out[o++] = in[me];
 			pos = me + 1;

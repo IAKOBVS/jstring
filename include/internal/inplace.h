@@ -23,6 +23,7 @@ typedef struct jstr_internal_inplace_it_ty {
 	size_t changed;
 	size_t find_len;
 	size_t prefix_len;
+	size_t prev_end;
 	int prev_zero;
 	jstr_internal_inplace_zero_ty zero;
 } jstr_internal_inplace_it_ty;
@@ -33,7 +34,8 @@ typedef struct jstr_internal_inplace_it_ty {
  * @details Populates every field of @p it from @p base, @p sz,
  *   @p start_idx, @p n, and @p zero. The source and destination cursors all
  *   start at base + start_idx, the scan end is base + *sz, the counters
- *   changed/find_len/prefix_len start at zero and prev_zero is set to 1.
+ *   changed/find_len/prefix_len start at zero, prev_end is set to (size_t)-1
+ *   (no previous match) and prev_zero is set to 1.
  *   No characters are inspected or moved.
  * @pre it is non-NULL and points to writable iterator storage.
  * @pre base points to a valid buffer of at least *sz bytes and sz is
@@ -49,7 +51,7 @@ typedef struct jstr_internal_inplace_it_ty {
  *   buffer bytes have been modified.
  * @par Side Effects:
  *   Writes every field of *it: base, dst_base, dst, src, src_e, end, sz,
- *   n, changed, find_len, prefix_len, prev_zero, and zero.
+ *   n, changed, find_len, prefix_len, prev_end, prev_zero, and zero.
  *   Reads *sz to compute end; no caller buffer bytes are moved. No allocation,
  *   I/O, or global state is touched.
  * @par Threading and Reentrancy:
@@ -64,7 +66,8 @@ typedef struct jstr_internal_inplace_it_ty {
  * @details Populates every field of @p it from @p base, @p sz,
  *   @p start_idx, @p n, and @p zero. The source and destination cursors all
  *   start at base + start_idx, the scan end is base + *sz, the counters
- *   changed/find_len/prefix_len start at zero and prev_zero is set to 1.
+ *   changed/find_len/prefix_len start at zero, prev_end is set to (size_t)-1
+ *   (no previous match) and prev_zero is set to 1.
  *   No characters are inspected or moved.
  * @pre it is non-NULL and points to writable iterator storage.
  * @pre base points to a valid buffer of at least *sz bytes and sz is
@@ -80,7 +83,7 @@ typedef struct jstr_internal_inplace_it_ty {
  *   buffer bytes have been modified.
  * @par Side Effects:
  *   Writes every field of *it: base, dst_base, dst, src, src_e, end, sz,
- *   n, changed, find_len, prefix_len, prev_zero, and zero.
+ *   n, changed, find_len, prefix_len, prev_end, prev_zero, and zero.
  *   Reads *sz to compute end; no caller buffer bytes are moved. No allocation,
  *   I/O, or global state is touched.
  * @par Threading and Reentrancy:
@@ -109,6 +112,7 @@ jstr_internal_inplace_init(jstr_internal_inplace_it_ty *it, char *base, size_t *
 	it->changed = 0;
 	it->find_len = 0;
 	it->prefix_len = 0;
+	it->prev_end = (size_t)-1;
 	it->prev_zero = 1;
 	it->zero = zero;
 }
@@ -435,6 +439,7 @@ static JSTR_ATTR_INLINE void
 jstr_internal_inplace_commit_advance(jstr_internal_inplace_it_ty *it)
 {
 	it->src += it->find_len;
+	it->prev_end = JSTR_DIFF(it->src, it->base);
 	if (it->zero == JSTR_INPLACE_ZERO_ADVANCE && it->find_len == 0 && it->src < it->end) {
 		*it->dst = *it->src;
 		++it->dst;
@@ -620,6 +625,7 @@ jstr_internal_inplace_commit_ov(jstr_internal_inplace_it_ty *it, const char *rpl
 	jstr_internal_inplace_commit_prefix(it);
 	it->dst = (char *)jstr_mempmove(it->dst, rplc, rplc_len);
 	it->src += it->find_len;
+	it->prev_end = JSTR_DIFF(it->src, it->base);
 	it->src_e = it->src;
 }
 

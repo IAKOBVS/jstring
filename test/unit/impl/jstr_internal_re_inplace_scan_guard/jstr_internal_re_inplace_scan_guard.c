@@ -24,15 +24,21 @@ main(void)
 	it.end = buf + 6;
 
 	it.src_e = buf + 2;
-	it.prev_zero = 1;
 	assert(jstr_internal_re_inplace_scan_guard(&it, &matched) == 0);
 	assert(matched == 0);
 
+	/* No previous match ended at the window end yet: allow one. */
 	it.src_e = it.end;
 	assert(jstr_internal_re_inplace_scan_guard(&it, &matched) == 0);
 	assert(matched == 1);
 
-	it.prev_zero = 0;
+	/* The previous empty match was at end - 1 and advanced here. */
+	it.prev_end = 5;
+	assert(jstr_internal_re_inplace_scan_guard(&it, &matched) == 0);
+	assert(matched == 1);
+
+	/* The previous match already ended at the window end: stop. */
+	it.prev_end = 6;
 	assert(jstr_internal_re_inplace_scan_guard(&it, &matched) == 1);
 	assert(matched == 1);
 
@@ -40,10 +46,9 @@ main(void)
 	assert(jstr_internal_re_inplace_scan_guard(&it, &matched) == 1);
 	assert(matched == 0);
 
-	it.src_e = it.end;
-	it.prev_zero = 0;
 	it.end = buf;
 	it.src_e = buf;
+	it.prev_end = 0;
 	assert(jstr_internal_re_inplace_scan_guard(&it, &matched) == 1);
 	assert(matched == 1);
 

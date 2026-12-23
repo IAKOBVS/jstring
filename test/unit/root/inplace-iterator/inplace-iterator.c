@@ -26,7 +26,7 @@ main(void)
 		jstr_re_ty preg;
 		assert(!jstr_re_chkcomp(jstr_re_comp(&preg, "a*", 0)));
 		test_fill_shrunk(&result, "baaab");
-		test_expect_call("jstr_re_rmn_exec", (long long)jstr_re_rmn_exec(&preg, jstr_struct(&result), 0, (size_t)-1), (long long)4, &result, "bb");
+		test_expect_call("jstr_re_rmn_exec", (long long)jstr_re_rmn_exec(&preg, jstr_struct(&result), 0, (size_t)-1), (long long)3, &result, "bb");
 		jstr_re_free(&preg);
 	}
 
