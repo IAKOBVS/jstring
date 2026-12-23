@@ -54,6 +54,10 @@ typedef uint32_t jstr_vmask_ty;
 #	define AND(x, y)         _mm256_and_si256(x, y)
 #	define ADD8(x, y)        _mm256_add_epi8(x, y)
 #	define SUB8(x, y)        _mm256_sub_epi8(x, y)
+#	define CMPEQ8(x, y)      _mm256_cmpeq_epi8(x, y)
+#	define SAD8(x, y)        _mm256_sad_epu8(x, y)
+#	define ADD64(x, y)       _mm256_add_epi64(x, y)
+#	define MIN8(x, y)        _mm256_min_epu8(x, y)
 #	define CMPGT8(x, y)      _mm256_cmpgt_epi8(x, y)
 #	define CMPLT8(x, y)      CMPGT8(y, x)
 #	ifdef __BMI__
@@ -80,6 +84,10 @@ typedef uint16_t jstr_vmask_ty;
 #	define AND(x, y)         _mm_and_si128(x, y)
 #	define ADD8(x, y)        _mm_add_epi8(x, y)
 #	define SUB8(x, y)        _mm_sub_epi8(x, y)
+#	define CMPEQ8(x, y)      _mm_cmpeq_epi8(x, y)
+#	define SAD8(x, y)        _mm_sad_epu8(x, y)
+#	define ADD64(x, y)       _mm_add_epi64(x, y)
+#	define MIN8(x, y)        _mm_min_epu8(x, y)
 #	define CMPGT8(x, y)      _mm_cmpgt_epi8(x, y)
 #	define CMPLT8(x, y)      _mm_cmplt_epi8(x, y)
 #	ifdef __BMI__
@@ -771,6 +779,7 @@ JSTR_NOEXCEPT
 	const VEC zv = SETZERO();
 	VEC sv;
 	MASK m, zm;
+#	ifdef __AVX512BW__
 	unsigned int cnt0;
 	for (;; p += VEC_SIZE, cnt += cnt0) {
 		sv = LOAD((const VEC *)p);
@@ -780,6 +789,36 @@ JSTR_NOEXCEPT
 		if (zm)
 			break;
 	}
+#	else
+	VEC a, b, c2, d, zmin, t, acc = zv;
+	uint64_t lanes[VEC_SIZE / sizeof(uint64_t)];
+	size_t j, sum;
+	for (;;) {
+		if (jstr_likely(((uintptr_t)p & (JSTR_PAGE_SIZE - 1)) <= JSTR_PAGE_SIZE - 4 * VEC_SIZE)) {
+			a = LOAD((const VEC *)p);
+			b = LOAD((const VEC *)(p + VEC_SIZE));
+			c2 = LOAD((const VEC *)(p + 2 * VEC_SIZE));
+			d = LOAD((const VEC *)(p + 3 * VEC_SIZE));
+			zmin = MIN8(MIN8(a, b), MIN8(c2, d));
+			t = ADD64(ADD64(SAD8(CMPEQ8(a, cv), zv), SAD8(CMPEQ8(b, cv), zv)),
+			          ADD64(SAD8(CMPEQ8(c2, cv), zv), SAD8(CMPEQ8(d, cv), zv)));
+			if (CMPEQ8_MASK(zmin, zv))
+				break;
+			acc = ADD64(acc, t);
+			p += 4 * VEC_SIZE;
+		} else {
+			sv = LOAD((const VEC *)p);
+			if (CMPEQ8_MASK(sv, zv))
+				break;
+			acc = ADD64(acc, SAD8(CMPEQ8(sv, cv), zv));
+			p += VEC_SIZE;
+		}
+	}
+	memcpy(lanes, &acc, sizeof acc);
+	for (j = 0, sum = 0; j < VEC_SIZE / sizeof(uint64_t); j++)
+		sum += (size_t)lanes[j];
+	cnt += sum / 255;
+#	endif
 	for (; *p; cnt += *p++ == (unsigned char)c) {}
 	return cnt;
 }
@@ -819,7 +858,8 @@ JSTR_ATTR_ACCESS((__read_only__, 1, 3))
  *   instrumentation is suppressed where aligned vector loads touch bytes near
  *   the input object.
  * @anchor spec_jstr_internal_simd_countchr_len
- * @note Full VEC_SIZE blocks contribute the popcount of their equality mask;
+ * @note Full VEC_SIZE blocks contribute their match count through a vector
+ *   SAD accumulator on AVX2/SSE2 (popcount of the equality mask on AVX-512BW);
  *   the prologue and tail use scalar comparisons.
  */
 JSTR_FUNC_PURE
@@ -838,11 +878,35 @@ JSTR_NOEXCEPT
 	const VEC cv = SETONE8((char)c);
 	VEC sv;
 	MASK m;
+#	ifdef __AVX512BW__
 	for (; n >= VEC_SIZE; n -= VEC_SIZE, p += VEC_SIZE) {
 		sv = LOAD((const VEC *)p);
 		m = (MASK)CMPEQ8_MASK(sv, cv);
 		cnt += (MASK)POPCNT(m);
 	}
+#	else
+	const VEC zv = SETZERO();
+	VEC a, b, c2, d, acc = zv;
+	uint64_t lanes[VEC_SIZE / sizeof(uint64_t)];
+	size_t j, sum;
+	for (; n >= 4 * VEC_SIZE; n -= 4 * VEC_SIZE, p += 4 * VEC_SIZE) {
+		a = LOAD((const VEC *)p);
+		b = LOAD((const VEC *)(p + VEC_SIZE));
+		c2 = LOAD((const VEC *)(p + 2 * VEC_SIZE));
+		d = LOAD((const VEC *)(p + 3 * VEC_SIZE));
+		acc = ADD64(acc, ADD64(ADD64(SAD8(CMPEQ8(a, cv), zv), SAD8(CMPEQ8(b, cv), zv)),
+		                      ADD64(SAD8(CMPEQ8(c2, cv), zv), SAD8(CMPEQ8(d, cv), zv))));
+	}
+	memcpy(lanes, &acc, sizeof acc);
+	for (j = 0, sum = 0; j < VEC_SIZE / sizeof(uint64_t); j++)
+		sum += (size_t)lanes[j];
+	cnt += sum / 255;
+	for (; n >= VEC_SIZE; n -= VEC_SIZE, p += VEC_SIZE) {
+		sv = LOAD((const VEC *)p);
+		m = (MASK)CMPEQ8_MASK(sv, cv);
+		cnt += (MASK)POPCNT(m);
+	}
+#	endif
 	for (; n--; cnt += *p++ == (unsigned char)c) {}
 	return cnt;
 }
