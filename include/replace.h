@@ -82,10 +82,11 @@ jstr_insert_unsafe(char *R s, size_t sz, size_t at, const char *R src, size_t sr
  * @param[in] at byte offset within *s where operation occurs
  * @param[in] src source bytes to insert/place
  * @param[in] src_len number of bytes in src
- * @return jstr_ret_ty JSTR_RET_SUCC on success, JSTR_RET_ERR on allocation failure.
+ * @return jstr_ret_ty JSTR_RET_SUCC on success, JSTR_RET_ERR on allocation failure or when at > *sz.
  * @post On success src is inserted at at in *s, *sz is increased by src_len, *cap is updated if
  *        jstr_reserve reallocates, and JSTR_RET_SUCC is returned. On allocation failure jstr_reserve
- *        fails before any edit, so *s and *sz are unchanged and JSTR_RET_ERR is returned.
+ *        fails before any edit, so *s and *sz are unchanged and JSTR_RET_ERR is returned. When at > *sz
+ *        nothing is written and JSTR_RET_ERR is returned.
  * @par Side Effects:
  *   jstr_reserve may reallocate *s and update *cap; jstr_insert_unsafe then edits the buffer in
  *   place with memmove and memcpy; no I/O.
@@ -104,6 +105,8 @@ jstr_ret_ty
 jstr_insert_len(char *R *R s, size_t *R sz, size_t *R cap, size_t at, const char *R src, size_t src_len) JSTR_NOEXCEPT
 #	ifdef JSTR_IMPLEMENTATION
 {
+	if (jstr_unlikely(at > *sz))
+		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	if (jstr_unlikely(JSTR_SIZE_ADD_OVERFLOWS(*sz, src_len) || JSTR_SIZE_ADD_OVERFLOWS(*sz + src_len, 1)))
 		JSTR_RETURN_ERR(JSTR_RET_ERR);
 	const size_t old_sz = *sz;

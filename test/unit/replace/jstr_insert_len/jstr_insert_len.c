@@ -112,6 +112,29 @@ main(void)
 		free(s);
 	}
 
+	/* at past the end must be rejected, not underflow into an OOB write (RP-9). */
+	{
+		char *s = xnew(2);
+		size_t sz = 1;
+		size_t cap = 2;
+		memcpy(s, "a", 2);
+		RCHECK_EQ(jstr_insert_len(&s, &sz, &cap, 100, src, src_len), JSTR_RET_ERR);
+		RCHECK_EQ(sz, 1);
+		RCHECK_EQ(cap, 2);
+		RCHECK_MEM(s, "a", 2);
+		free(s);
+	}
+	{
+		char *s = xnew(4);
+		size_t sz = 3;
+		size_t cap = 4;
+		memcpy(s, "abc", 4);
+		RCHECK_EQ(jstr_insert_len(&s, &sz, &cap, sz + 1, src, src_len), JSTR_RET_ERR);
+		RCHECK_EQ(sz, 3);
+		RCHECK_MEM(s, "abc", 4);
+		free(s);
+	}
+
 	/* All boundary lengths, every insertion position, tight capacity. */
 	for (k = 0; k < sizeof(lens) / sizeof(lens[0]); ++k) {
 		const size_t n = lens[k];
