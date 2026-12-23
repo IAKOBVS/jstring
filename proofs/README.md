@@ -78,8 +78,8 @@ cd proofs && lake build
 lake exe conformance > /tmp/vectors.json && ./c/vectors /tmp/vectors.json
 ```
 
-CBMC can already be tried today on the smallest target (template, not yet
-run):
+Example harness shape for the smallest target (the real, run harness is
+`c/rev_len.c`; its `SZ_MAX`/unwind were lowered to 8/12 to fit the budget):
 
 ```c
 /* proofs/c/rev_len.c */
@@ -164,3 +164,169 @@ decreases `number` (at most 64 iterations for base 2, 5 for base 10 at
 16 bits), the reversal runs at most half that, and every assertion loop is
 bounded by the buffer size; unwinding assertions are enabled by default and
 all passed.
+
+## CBMC results (2026-12-23)
+
+Targets: `jstr_rev_len` (`string.h:2525`) and the memmem short-needle kernel
+`jstr_internal_memmem_lt8` (generated from `internal/musl/strstr-lt8.h`,
+reached from `jstr_memmem` for `1 <= ne_len <= 4`, `string.h:978-986`);
+attempted but not closed: the full `jstr_memmem` dispatch TU and the Two-Way
+backend. Harnesses: `c/rev_len.c`, `c/memmem_lt8.c`, `c/memmem_twoway.c`,
+`c/memmem.c` (aggregator attempt). Same build scheme as above
+(`cc -std=c99 -E -iquote include ...`); the kernel harnesses instantiate the
+internal headers directly (`JSTR_INTERNAL_STRSTR234_MEMMEM` + `FUNC_NAME`;
+`JSTR_IMPLEMENTATION` + `JSTR_INTERNAL_MUSL_FUNC_NAME`).
+
+| Target | Configuration | Unwind | Properties | Result |
+|---|---|---|---|---|
+| `jstr_rev_len` | `sz <= 8`, exact-size heap buffer | 12 | 2893 | PROVED |
+| `jstr_rev_len` | `sz <= 64`, exact-size heap buffer | 70 | - | BUDGET MISS (180 s) |
+| `jstr_memmem` dispatch TU | `hs_len <= 6`, `ne_len <= 4` | 12 | - | BUDGET MISS (240 s + 300 s, with `--slice-formula` too) |
+| `jstr_internal_memmem_lt8` | `hs_len <= 6`, `1 <= ne_len <= 4`, `hs_len >= ne_len` | 12 | 134 | PROVED |
+| `jstr_internal_memmem_musl_exec` (Two-Way) | `hs_len <= 6`, `1 <= ne_len <= 6`, `hs_len >= ne_len` | 16 | - | BUDGET MISS (180 s) |
+| Two-Way `_comp` | needle `"abababab"` (concrete, `NE_LEN=8`, `NE_PERIOD=2`) | 24 | 211 | PROVED |
+| Two-Way `_exec` | needle `"aba"` (`NE_LEN=3`, `NE_PERIOD=2`), `hs_len <= 6` | 7 | 383 | PROVED (`--slice-formula`) |
+| Two-Way `_exec` | needle `"abab"` (`NE_LEN=4`, `NE_PERIOD=2`), `hs_len <= 6` | 7 | 383 | PROVED (`--slice-formula`) |
+| Two-Way `_exec` | needle `"ababa"` (`NE_LEN=5`, `NE_PERIOD=2`), `hs_len <= 6` | 12 / 7 | - | BUDGET MISS (330 s / 240 s, with `--slice-formula` too) |
+| Two-Way `_exec` | needle `"ababa"`, `hs_len == 6` fixed (`HS_LEN=6`, contents nondet) | 7 | 381 | PROVED (`--slice-formula`) |
+| Two-Way `_exec` | needle `"ababa"`, `hs_len == 5` fixed (`HS_LEN=5`, contents nondet) | 7 | 381 | PROVED (`--slice-formula`) |
+| Two-Way `_exec` | needle `"ababab"` (`NE_LEN=6`), `hs_len == 6` fixed | 7 | 381 | PROVED (`--slice-formula`) |
+| Two-Way `_exec` | needle `"abababa"` (`NE_LEN=7`), `hs_len == 7` fixed | 8 | 381 | PROVED (`--slice-formula`; unwind 7 failed only the harness needle-fill unwinding assertion) |
+| Two-Way `_exec` | needle `"abababab"` (`NE_LEN=8`), `hs_len == 8` fixed | 9 | 381 | PROVED (`--slice-formula`) |
+
+Asserted for `rev_len`: reversing twice is the identity, `s[i]` equals the
+mirrored copy after one pass, and `sz == 0` is a no-op on a 1-byte buffer
+(`--pointer-check` proves there is no `s + sz - 1` underflow). Asserted for
+`memmem_lt8`: the result is NULL or in `[hs, hs + hs_len - ne_len]`, a
+non-NULL result matches the needle and is the first occurrence, and NULL
+implies no occurrence; every read stays inside the exact-size objects
+(`--bounds-check`/`--pointer-check`).
+
+Caller invariant (found, not assumed silently): the lt8 kernel requires
+`hs_len >= ne_len`. Without it the harness reports real out-of-bounds reads
+(`hs_len -= ne_len` wraps, `strstr-lt8.h:47`). `jstr_memmem` upholds it (early
+`hs_len < ne_len` return, and `memchr` is bounded by `hs_len - ne_len + 1`),
+so the harness assumes it; a future caller that violates it would read out of
+bounds.
+
+```sh
+# rev_len (SZ_MAX 8 in c/rev_len.c)
+cc -std=c99 -E -iquote include proofs/c/rev_len.c -o /tmp/rev_len.i
+cbmc --function main --bounds-check --pointer-check --unwind 12 /tmp/rev_len.i
+
+# memmem short-needle kernel
+cc -std=c99 -E -iquote include proofs/c/memmem_lt8.c -o /tmp/memmem_lt8.i
+cbmc --function main --bounds-check --pointer-check --unwind 12 /tmp/memmem_lt8.i
+
+# Two-Way (did not close)
+cc -std=c99 -E -iquote include proofs/c/memmem_twoway.c -o /tmp/memmem_twoway.i
+cbmc --function main --bounds-check --pointer-check --unwind 16 /tmp/memmem_twoway.i
+```
+
+Tractability: the Two-Way state has a 256-entry shift table indexed by
+nondeterministic bytes, and the full dispatch TU still contains that code even
+when `ne_len <= 4` is assumed, so both stall in propositional reduction. Next
+angles: fix the needle length (and content) per run, or split the Two-Way
+`_comp` (table construction) from `_exec` and prove them separately.
+
+The split was done: `c/memmem_twoway_comp.c` and `c/memmem_twoway_exec.c` make
+the needle concrete per run (`NE_LEN`/`NE_PERIOD` knobs, `ne[i] = 'a' + i %
+NE_PERIOD`), so the shift table holds constants. `_comp` at `ne_len = 8`
+proves every write stays inside `t.u._t` and the table/byteset/suffix/period
+postconditions; `_exec` then closes for `hs_len <= 6` with `ne_len` 3 and 4
+(first-occurrence semantics and all bounds/pointer checks), and remains a
+budget miss at `ne_len = 5` (formula too large, not a failed proof). The
+executor's caller invariant stays `hs_len >= ne_len` as above.
+
+The `ne_len = 5` blow-up is the symbolic haystack *length*, not the contents:
+with `hs_len` fixed (`HS_LEN` knob, constant-size malloc, bytes still
+nondeterministic) the same harness proves at `hs_len` 6 and 5 (381 properties
+each). So `_exec` is proved for `ne_len` 3-5, with `hs_len` symbolic at the
+smaller needle lengths and exact per run at `ne_len = 5`.
+
+Recovering the general symbolic-`hs_len` result at `ne_len = 5` is tool-limited:
+CBMC 6.11 has no `--k-induction`, and the only loop-splitting option,
+`--incremental-loop`, proves bounded prefixes only, so it cannot establish the
+unbounded property. The exact-length runs were extended instead: `ne_len` 6,
+7 and 8 all prove with `hs_len == ne_len` (unwind 7 / 8 / 9 - the harness
+needle-fill loop needs `ne_len + 1`), each with all 381 properties passing.
+Runs are launched in the background and polled, not wrapped in `timeout`, per
+the resource policy.
+
+```sh
+# Two-Way _comp, concrete 8-byte needle "abababab"
+cc -std=c99 -E -iquote include proofs/c/memmem_twoway_comp.c -DNE_LEN=8 -DNE_PERIOD=2 -o /tmp/tw_comp.i
+cbmc --function main --bounds-check --pointer-check --unwind 24 /tmp/tw_comp.i
+
+# Two-Way _exec, concrete needle, nondeterministic haystack (repeat with -DNE_LEN={3,4})
+cc -std=c99 -E -iquote include proofs/c/memmem_twoway_exec.c -DNE_LEN=3 -DNE_PERIOD=2 -DHS_MAX=6 -o /tmp/tw_exec.i
+cbmc --function main --bounds-check --pointer-check --unwind 7 --slice-formula /tmp/tw_exec.i
+
+# Two-Way _exec, ne_len 5 with a fixed haystack length (repeat with -DHS_LEN={5,6})
+cc -std=c99 -E -iquote include proofs/c/memmem_twoway_exec.c -DNE_LEN=5 -DNE_PERIOD=2 -DHS_LEN=6 -o /tmp/tw_exec5.i
+cbmc --function main --bounds-check --pointer-check --unwind 7 --slice-formula /tmp/tw_exec5.i
+
+# same with -DNE_LEN=7 -DHS_LEN=7 -o /tmp/tw_exec7.i (--unwind 8) and
+# -DNE_LEN=8 -DHS_LEN=8 -o /tmp/tw_exec8.i (--unwind 9)
+```
+
+## CBMC results (2026-12-23): SIMD helpers
+
+Targets: the SIMD helpers themselves in `include/internal/simd.h`, reached
+under `JSTR_TEST` from `include/string.h`. Harnesses: `c/simd_strchrnul.c`
+(`simd.h:394`), `c/simd_memrchr.c` (`:710`), `c/simd_stpcpy.c` (`:152`),
+`c/simd_countchr.c` (`:761`). Host is AVX2: `VEC_SIZE == 32`, `MASK` is
+32-bit (`sizeof` check via the AVX2 branch), page size 4096.
+
+Two-step approach, both recorded:
+
+1. **Raw intrinsics** (`-march=native`, no `-I` model): CBMC 6.11 parses the
+   code but has *no body* for the x86 builtins GCC expands to
+   (`__builtin_ia32_pmovmskb256`, `__builtin_ia32_tzcnt_u32`), which it reports
+   as hard failures. Classified **harness/tool limitation**, not a defect;
+   the run is unsound and is not counted as a proof.
+2. **ISA model** (`-I proofs/c/model`): `model/x86intrin.h` and
+   `model/immintrin.h` shadow the system headers; `simd.h` stays unmodified.
+   `__m256i` is 32 bytes and every primitive is modeled exactly at the byte
+   level (`cmpeq` -> 0xFF lanes, `movemask` -> bit 7 per lane, wrapping
+   add/sub, signed `cmpgt`, `tzcnt`/`lzcnt`/`blsr`/`popcnt` by definition).
+   The aligned load/store models assert the 32-byte alignment precondition.
+   Classification: helper logic proved **under an ISA model** (the
+   instruction encodings themselves are outside CBMC).
+
+Buffer bounds: NUL-terminated helpers get `VEC_SIZE` bytes of padding after
+the NUL (`strchrnul`, `countchr`, `stpcpy` src), so the documented in-page
+over-read is inside the object; `memrchr` and `stpcpy` dst use exact-size
+objects to prove no over-read/over-write. Length is nondeterministic in
+`0..2*VEC_SIZE`, contents (embedded NULs, high bytes) and `c` nondeterministic.
+Each result is checked against a scalar reference with the same semantics.
+
+| Target | Configuration | Unwind | Properties | Result |
+|---|---|---|---|---|
+| `jstr_internal_simd_strchrnul` | `n <= 64`, padded, AVX2 model | 70 | 3128 | PROVED (0 failed, ~3 min) |
+| `jstr_internal_simd_memrchr` | `n <= 64`, exact-size, AVX2 model | 70 | - | BUDGET MISS (killed after ~18 min) |
+| `jstr_internal_simd_stpcpy` | `n <= 64`, padded src, exact dst | 70 | - | BUDGET MISS (killed after ~18 min) |
+| `jstr_internal_simd_countchr` | `n <= 64`, padded, AVX2 model | 70 | - | BUDGET MISS (killed after ~18 min) |
+
+The three budget misses were killed, not failed: each had grown to
+3.3-10.4 GB RSS with the machine at 31.6/32 GB used, so they were thrashing
+at ~10% CPU rather than making progress. The byte-loop ISA model multiplies
+the formula size (32 unrolled byte operations per primitive, per vector
+iteration, under `--unwind 70`). Next angles: shrink `NMAX` to `VEC_SIZE` and
+the unwind accordingly per harness, or implement the model with GCC vector
+extensions if CBMC supports them (one SSA operation per primitive).
+
+Finding (tooling): `agentic/check-resources.sh` assumes 4096 MiB per
+concurrent run; observed RSS for the model-based proofs reached 10.4 GB, so
+the estimate is too low for this workload - fan out fewer of these at once.
+
+```sh
+# proved run (model include first; -march=native selects AVX2 on this host)
+cc -std=c99 -march=native -E -iquote include -I proofs/c/model proofs/c/simd_strchrnul.c -o /tmp/simd_strchrnul.i
+cbmc --function main --bounds-check --pointer-check --signed-overflow-check \
+  --unsigned-overflow-check --unwind 70 --unwinding-assertions /tmp/simd_strchrnul.i
+
+# raw-intrinsic attempt (unsound: "no body for callee" failures)
+cc -std=c99 -march=native -E -iquote include proofs/c/simd_strchrnul.c -o /tmp/raw.i
+cbmc --function main --bounds-check --pointer-check --unwind 70 --unwinding-assertions /tmp/raw.i
+```
