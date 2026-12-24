@@ -15,6 +15,7 @@
  *   cc -std=c99 -E -iquote include proofs/c/memmem_twoway_comp.c -DNE_LEN=8 -DNE_PERIOD=2 -o /tmp/tw_comp.i
  *   cbmc --function main --bounds-check --pointer-check --unwind 24 /tmp/tw_comp.i
  */
+#include "cprover_stubs.h"
 #include "macros.h"
 
 #define JSTR_IMPLEMENTATION 1

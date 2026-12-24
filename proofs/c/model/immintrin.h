@@ -14,6 +14,7 @@
 #ifndef JSTR_PROOF_MODEL_IMMINTRIN_H
 #define JSTR_PROOF_MODEL_IMMINTRIN_H
 
+#include "../cprover_stubs.h"
 #include <stdint.h>
 
 typedef struct {

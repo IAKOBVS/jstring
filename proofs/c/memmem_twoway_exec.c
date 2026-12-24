@@ -22,6 +22,7 @@
  *   cc -std=c99 -E -iquote include proofs/c/memmem_twoway_exec.c -DNE_LEN=5 -DNE_PERIOD=2 -DHS_LEN=6 -o /tmp/tw_exec5.i
  *   cbmc --function main --bounds-check --pointer-check --unwind 7 --slice-formula /tmp/tw_exec5.i
  */
+#include "cprover_stubs.h"
 #include "macros.h"
 
 #define JSTR_IMPLEMENTATION 1

@@ -20,6 +20,7 @@
  *   cc -std=c99 -E -iquote include proofs/c/memmem.c -o /tmp/memmem.i
  *   cbmc --function main --bounds-check --pointer-check --unwind 12 /tmp/memmem.i
  */
+#include "cprover_stubs.h"
 #include "macros.h"
 #include "struct.h"
 #define JSTR_HAVENT_MEMMEM_SIMD 1

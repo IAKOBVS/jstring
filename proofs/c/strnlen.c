@@ -12,6 +12,7 @@
  *   cc -std=c99 -E -iquote include proofs/c/strnlen.c -o /tmp/strnlen.i
  *   cbmc --function main --bounds-check --pointer-check --unwind 34 /tmp/strnlen.i
  */
+#include "cprover_stubs.h"
 #include "macros.h"
 #include "struct.h"
 #define JSTR_IMPLEMENTATION 1

@@ -12,6 +12,7 @@
  *   cc -std=c99 -E -iquote include proofs/c/rev_len.c -o /tmp/rev_len.i
  *   cbmc --function main --bounds-check --pointer-check --unwind 12 /tmp/rev_len.i
  */
+#include "cprover_stubs.h"
 #include "macros.h"
 #include "struct.h"
 #define JSTR_IMPLEMENTATION 1

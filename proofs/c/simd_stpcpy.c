@@ -16,6 +16,7 @@
  *   cbmc --function main --bounds-check --pointer-check --signed-overflow-check \
  *     --unsigned-overflow-check --unwind 70 --unwinding-assertions /tmp/simd_stpcpy.i
  */
+#include "cprover_stubs.h"
 #include "macros.h"
 #include "struct.h"
 #define JSTR_TEST 1

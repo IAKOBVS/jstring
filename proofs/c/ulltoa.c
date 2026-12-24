@@ -9,6 +9,7 @@
  *   cbmc --function main --bounds-check --pointer-check --unwind 70 \
  *        --slice-formula /tmp/ulltoa10.i
  */
+#include "cprover_stubs.h"
 #include "macros.h"
 #include "struct.h"
 #define JSTR_IMPLEMENTATION 1

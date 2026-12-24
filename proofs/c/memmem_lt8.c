@@ -16,6 +16,7 @@
  *   cc -std=c99 -E -iquote include proofs/c/memmem_lt8.c -o /tmp/memmem_lt8.i
  *   cbmc --function main --bounds-check --pointer-check --unwind 12 /tmp/memmem_lt8.i
  */
+#include "cprover_stubs.h"
 #include "macros.h"
 
 #define JSTR_INTERNAL_STRSTR234_MEMMEM 1

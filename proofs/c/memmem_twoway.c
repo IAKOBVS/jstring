@@ -10,6 +10,7 @@
  *   cc -std=c99 -E -iquote include proofs/c/memmem_twoway.c -o /tmp/memmem_twoway.i
  *   cbmc --function main --bounds-check --pointer-check --unwind 16 /tmp/memmem_twoway.i
  */
+#include "cprover_stubs.h"
 #include "macros.h"
 
 #define JSTR_IMPLEMENTATION 1
