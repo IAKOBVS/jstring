@@ -255,6 +255,44 @@ main(void)
 		free(big);
 	}
 
+	/* writefilefd_len: writev interrupted by a signal (EINTR) is retried.
+	 * A child drains the full pipe after the alarm so the retry succeeds. */
+	{
+		int p[2];
+		assert(pipe(p) == 0);
+		fill_pipe(p[1], p[0], 0);
+		/* fill_pipe left the write end non-blocking; writev must block. */
+		const int pflags = fcntl(p[1], F_GETFL);
+		assert(pflags >= 0);
+		assert(fcntl(p[1], F_SETFL, pflags & ~O_NONBLOCK) == 0);
+		const pid_t drainer = fork();
+		assert(drainer >= 0);
+		if (drainer == 0) {
+			char t[4096];
+			sleep(2);
+			/* A whole page must be freed: space read from the head of
+			 * a full pipe is not writable at the tail. */
+			(void)read(p[0], t, sizeof t);
+			_exit(0);
+		}
+		struct sigaction sa, oldsa;
+		memset(&sa, 0, sizeof sa);
+		sa.sa_handler = on_alarm;
+		sa.sa_flags = 0; /* no SA_RESTART: writev must return EINTR */
+		assert(sigaction(SIGALRM, &sa, &oldsa) == 0);
+		alarm_count = 0;
+		alarm(1);
+		assert(jstr_io_writefilefd_len("x\n", 2, p[1]) == JSTR_RET_SUCC);
+		alarm(0);
+		assert(sigaction(SIGALRM, &oldsa, NULL) == 0);
+		assert(alarm_count > 0);
+		int wstatus;
+		assert(waitpid(drainer, &wstatus, 0) == drainer);
+		assert(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0);
+		close(p[0]);
+		close(p[1]);
+	}
+
 	/* readsystem: popen failure under an fd limit. */
 	{
 		struct rlimit old, lim;
